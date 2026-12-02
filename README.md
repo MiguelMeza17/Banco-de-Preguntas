@@ -1,68 +1,165 @@
-# Sistema para la Gestión de Usuarios y Banco de Preguntas (Saber Pro)
+# Banco de Preguntas Saber Pro
 
-**Universidad del Cauca**  
-**Facultad de Ingeniería Electrónica y Telecomunicaciones**  
-**Programa de Ingeniería de Sistemas**  
-**Laboratorio de Ingeniería de Software II**  
-**Taller 4: Patrón Capas y Micro patrón MVC + Observer**  
-**Periodo 2-2026**
+Plataforma web para **crear, validar, revisar por pares, versionar y publicar** preguntas de
+selección múltiple con única respuesta para la preparación de las pruebas Saber Pro.
+
+Proyecto de curso de **Ingeniería de Software II** — Universidad del Cauca, Facultad de Ingeniería
+Electrónica y Telecomunicaciones, Programa de Ingeniería de Sistemas, 2026.2.
+
+**Equipo:** Duvan Alexis Hoyos · Juan José Hurtado · Santiago Vidal Martínez · Miguel Ángel Meza López
+
+![Java 21](https://img.shields.io/badge/Java-21-blue) ![Spring Boot 3.3](https://img.shields.io/badge/Spring%20Boot-3.3-green)
+![Keycloak 26](https://img.shields.io/badge/Keycloak-26-orange) ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED)
+![Pruebas](https://img.shields.io/badge/pruebas-246%20unitarias%20%2B%2041%20e2e-brightgreen)
 
 ---
 
-## 🚀 Corte 2 — Microservicios orientados a eventos
+## Qué hace
 
-El sistema se refactorizó a una arquitectura distribuida. El monolito Swing del corte 1 sigue en
-`src/` (raíz) como referencia; el corte 2 vive en estas carpetas:
+| Rol | Puede |
+|---|---|
+| **Autor** | Crear preguntas con validación estructural automática (contexto, una sola pregunta directa, 4 opciones, sin "todas/ninguna de las anteriores"...), enviarlas a revisión, ver el **historial de revisiones con las observaciones** y sacar una **versión mejorada** de una pregunta rechazada. |
+| **Administrador** | Registrar usuarios y roles, asignar de 1 a 3 revisores, publicar o archivar preguntas y consultar la **auditoría** completa. |
+| **Revisor** | Ver sus preguntas asignadas, evaluarlas (aprobar / rechazar con observaciones) y ver de inmediato el dictamen final. |
+| **Docente / Estudiante** | Consultar el banco publicado con filtros y paginación. |
 
-| Componente | Puerto | Qué hace |
-|---|---|---|
-| `frontend-web` | 3000 | Cliente web (HTML, CSS, JS). Solo habla con el gateway. |
-| `api-gateway` | 8080 | Punto de entrada `/api/**` y fachada `/api/fachada/**`. |
-| `usuarios-service` | 8081 | Registro, inicio de sesión y roles. |
-| `preguntas-service` | 8082 | Crear/editar preguntas, ciclo de vida y consulta paginada. Swagger en `/swagger-ui.html`. |
-| `revision-service` | 8083 | Asignar revisores, evaluar y consultar el historial. Swagger en `/swagger-ui.html`. |
-| `notificaciones-service` | 8085 | Avisos a partir de los eventos. |
-| `event-bus` | 61616 (8070 salud) | Broker ActiveMQ Artemis embebido. |
+Cada acción importante genera notificaciones para los implicados y queda en una traza de auditoría
+inmutable. Ninguna pregunta se borra: se archiva o se versiona.
 
-### Requisitos
+## Arquitectura
 
-- Java 21 o superior. Nada más: Maven se descarga solo con `mvnw.cmd`, y el bus y las bases de datos
-  (H2 en archivo) van embebidos. No hace falta Docker, PostgreSQL ni RabbitMQ.
-- Puertos libres: 3000, 8070, 8080 a 8083, 8085 y 61616. El script avisa si alguno está ocupado.
+Microservicios orientados a eventos, cada uno con su base de datos, detrás de un API Gateway, con
+autenticación OpenID Connect en Keycloak y tokens JWT validados en el gateway y en cada servicio.
+`preguntas-service` (el contexto con más reglas de negocio) aplica **arquitectura hexagonal + DDD**.
 
-### Ejecutar
-
-```powershell
-.\iniciar.ps1          # compila y arranca todo; abre http://localhost:3000
-.\iniciar.ps1 -ConPruebas
-.\detener.ps1          # detiene todos los componentes
+```mermaid
+flowchart LR
+    nav["Navegador"] -->|login PKCE| kc["Keycloak"]
+    nav --> front["frontend-web :3000"]
+    nav -->|Bearer JWT| gw["api-gateway :8080<br/>JWT · rutas · fachada"]
+    gw --> us["usuarios :8081"] & ps["preguntas :8082<br/>hexagonal + DDD"] & rs["revisión :8083"] & ns["notificaciones :8085"] & as["auditoría :8086"]
+    us -->|API admin| kc
+    ps & rs -->|eventos| bus[("event-bus<br/>Artemis")]
+    bus --> ps & ns & as
 ```
 
-También se puede hacer doble clic en `iniciar.cmd` y `detener.cmd`. Los registros quedan en `logs\`.
+| Componente | Responsabilidad |
+|---|---|
+| `frontend-web` | Cliente web (HTML + JavaScript sin frameworks), login OIDC con PKCE. |
+| `api-gateway` | Punto de entrada, validación del JWT, reglas por rol, fachada que combina servicios, token relay. |
+| `usuarios-service` | Perfiles y roles; crea y sincroniza las cuentas en Keycloak. |
+| `preguntas-service` | Autoría: creación, validación (Chain of Responsibility), ciclo de vida (State), consultas (Strategy) y versiones mejoradas (Prototype). Hexagonal + DDD. |
+| `revision-service` | Asignación de revisores, dictámenes, observaciones, progreso e historial. |
+| `notificaciones-service` | Avisos a autores, revisores y administradores a partir de los eventos (canal con reintentos, Decorator). |
+| `auditoria-service` | Traza de quién hizo qué y cuándo sobre cada pregunta (RF-29, RF-30, RNF-09). |
+| `event-bus` | ActiveMQ Artemis con suscripciones durables compartidas. |
 
-**Usuarios de demostración** (se crean la primera vez): `admin`, `autor`, `revisor1`, `revisor2`,
-todos con la contraseña `Demo#2026`.
+**Patrones GoF:** Builder, Factory Method, Prototype, Adapter, Facade, Decorator, State, Strategy,
+Observer, Chain of Responsibility y Template Method. Detalle en el
+[documento de arquitectura](docs/corte3/DOCUMENTO-ARQUITECTURA.md).
 
-### Pruebas
+## Tecnologías
+
+Java 21 · Spring Boot 3.3 (Web, Data JPA, Security / OAuth2 Resource Server, JMS) · Spring Cloud
+Gateway · Keycloak 26 · ActiveMQ Artemis · PostgreSQL 16 (H2 para desarrollo) · springdoc OpenAPI ·
+JUnit 5, Mockito, Spring Security Test · Docker y Docker Compose.
+
+## Ejecutar
+
+### Qué se necesita
+
+El sistema son 14 piezas corriendo a la vez: 5 microservicios, el API Gateway, el frontend, el bus
+de eventos, Keycloak y sus bases de datos. Antes de ejecutarlo hay que tener:
+
+| Requisito | Para qué | Con Docker | Sin Docker |
+|---|---|---|---|
+| **Docker + Docker Compose** (Docker Desktop, o Docker dentro de WSL) | Contenedores | Obligatorio | Solo para Keycloak (opcional, ver abajo) |
+| **Java 21 o superior** (JDK) | Compilar y correr los servicios | No | Obligatorio |
+| **Maven** | Compilar | No | No hace falta instalarlo: viene `mvnw.cmd` |
+| **Keycloak 26** | Inicio de sesión (JWT) | Lo levanta Docker | En Docker o con la distribución para Windows |
+| **Internet la primera vez** | Descargar dependencias e imágenes | Sí | Sí |
+| **RAM libre** | | ~4–5 GB | ~3–4 GB |
+| **Disco libre** | | ~5 GB (imágenes) | ~1 GB (dependencias Maven) + ~200 MB si Keycloak va sin Docker |
+| **Python 3** | Solo para las pruebas e2e | Opcional | Opcional |
+
+Puertos que deben estar libres: **3000** (frontend), **8080** (gateway), **8081–8083, 8085, 8086**
+(servicios), **8070 y 61616** (bus de eventos) y **8180** (Keycloak). Si otro programa o contenedor
+los usa, hay que detenerlo antes.
+
+La primera ejecución tarda: Maven descarga dependencias y compila (varios minutos) y Docker descarga
+las imágenes. Las siguientes veces arranca en 1–2 minutos.
+
+### Con Docker (recomendado)
 
 ```powershell
-.\mvnw.cmd -f pom-microservicios.xml test
+docker compose up -d --build
+docker compose ps        # esperar a que todo quede "healthy"
 ```
 
-90 pruebas unitarias y de integración (JUnit 5, Mockito, H2) repartidas en los servicios.
+Abrir http://localhost:3000 e iniciar sesión con un usuario de demostración (contraseña `Demo#2026`):
+`admin`, `autor`, `revisor1`, `revisor2`. Consola de Keycloak: http://localhost:8180 (`admin` / `admin`).
+Detalle, volúmenes y evidencia de persistencia en [docs/corte3/DESPLIEGUE.md](docs/corte3/DESPLIEGUE.md).
 
-### Base de datos PostgreSQL (opcional)
+### Sin Docker para los servicios
 
-Cada servicio trae el perfil `postgres` (`application-postgres.yml`), por ejemplo:
-`java -jar preguntas-service/target/preguntas-service-0.1.0.jar --spring.profiles.active=postgres`.
+Desde la carpeta del proyecto, en PowerShell:
 
-### Documentación del corte 2
+```powershell
+.\iniciar.cmd        # compila y arranca los 8 componentes y abre http://localhost:3000
+.\detener.cmd        # detiene los servicios
+```
 
-- [Documento de arquitectura](docs/ARQUITECTURA.md) (sección 6)
-- [Contextos delimitados](docs/corte2/CONTEXTOS-DELIMITADOS.md)
-- [Arquitectura C4](docs/corte2/ARQUITECTURA-C4.md)
-- [Contrato de eventos](docs/corte2/EVENTOS.md)
-- [Escenario de escalabilidad](docs/corte2/ESCENARIO-ESCALABILIDAD.md)
+`iniciar.cmd` llama a `iniciar.ps1` sin problemas de permisos de PowerShell. Opciones:
+
+| Opción | Qué hace |
+|---|---|
+| `-SinCompilar` | Arranca con los `.jar` ya compilados (mucho más rápido después de la primera vez) |
+| `-ConPruebas` | Compila ejecutando todas las pruebas |
+| `-SinNavegador` | No abre el navegador al terminar |
+| `-SinKeycloak` | No verifica Keycloak (solo para pruebas con `pruebas-e2e\EmisorTokens.java`) |
+
+Mientras compila no muestra nada más que *"Compilando los microservicios..."*: es normal, no hay que
+cerrar la terminal. Al final aparece **"Sistema listo"**. Los servicios quedan corriendo en segundo
+plano aunque se cierre la terminal; se detienen con `.\detener.cmd`. Los registros quedan en `logs\`.
+
+**Keycloak** debe estar arriba en `http://localhost:8180`. El script lo arranca solo con
+`docker compose up -d keycloak` usando Docker de Windows o, si no hay, el Docker instalado dentro de
+WSL. Si no hay Docker, se usa la distribución de Keycloak 26 para Windows (requiere Java 21+):
+
+```powershell
+# en la carpeta donde se descomprimió Keycloak 26, copiando antes
+# keycloak\realm-banco-preguntas.json en su carpeta data\import
+bin\kc.bat start-dev --http-port 8180 --import-realm
+```
+
+Para detener Keycloak en Docker: `docker compose stop keycloak keycloak-db` (en WSL, anteponer
+`wsl`).
+
+### Problemas comunes
+
+| Mensaje | Solución |
+|---|---|
+| *Keycloak no esta disponible en http://localhost:8180* | Arrancar Keycloak (ver arriba), esperar a que cargue la página y volver a ejecutar `.\iniciar.cmd -SinCompilar`. |
+| *Hay puertos ocupados por otros programas* | Cerrar el programa que muestra. Si es un contenedor de Docker: `docker ps` y `docker stop <nombre>`. |
+| *&lt;servicio&gt; no arranco* | Revisar `logs\<servicio>.log` y `logs\<servicio>.err.log`. |
+| Se cerró la terminal mientras compilaba | Volver a ejecutar `.\iniciar.cmd` (la compilación se cortó). |
+
+## Pruebas
+
+```powershell
+.\mvnw.cmd -f pom-microservicios.xml test     # 246 pruebas unitarias y de integración
+python pruebas-e2e\e2e.py --keycloak           # 41 verificaciones de punta a punta (con Docker)
+```
+
+## Documentación
+
+- Corte 3: [Documento de arquitectura](docs/corte3/DOCUMENTO-ARQUITECTURA.md) ·
+  [Seguridad (Keycloak/JWT)](docs/corte3/SEGURIDAD.md) · [Despliegue](docs/corte3/DESPLIEGUE.md) ·
+  [Eventos](docs/corte3/EVENTOS.md) · [Guion de sustentación](docs/corte3/GUION-SUSTENTACION.md) ·
+  [Colección de Postman](postman/BancoPreguntas-Corte3.postman_collection.json)
+- Corte 2: [C4](docs/corte2/ARQUITECTURA-C4.md) · [Contextos delimitados](docs/corte2/CONTEXTOS-DELIMITADOS.md) ·
+  [Escalabilidad](docs/corte2/ESCENARIO-ESCALABILIDAD.md) · [Eventos](docs/corte2/EVENTOS.md)
+- Corte 1: [Documento de arquitectura](docs/ARQUITECTURA.md) y la sección siguiente.
 
 ---
 
