@@ -1,0 +1,757 @@
+{
+  "info": {
+    "_postman_id": "b8a6ca26-6433-47b9-9621-e3755660d10b",
+    "name": "Banco de Preguntas - Corte 3 (Keycloak + JWT)",
+    "description": "Gestion de usuarios y roles con Keycloak y flujo completo por el API Gateway. Ejecute primero la carpeta 1.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "keycloak",
+      "value": "http://localhost:8180"
+    },
+    {
+      "key": "api",
+      "value": "http://localhost:8080/api"
+    },
+    {
+      "key": "password",
+      "value": "Demo#2026"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "tokenAutor",
+      "value": ""
+    },
+    {
+      "key": "tokenRevisor",
+      "value": ""
+    },
+    {
+      "key": "tokenKcAdmin",
+      "value": ""
+    },
+    {
+      "key": "preguntaId",
+      "value": ""
+    },
+    {
+      "key": "revisionId",
+      "value": ""
+    },
+    {
+      "key": "usuarioNuevoId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Tokens (Keycloak)",
+      "item": [
+        {
+          "name": "Token de admin",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloak}}/realms/banco-preguntas/protocol/openid-connect/token",
+            "description": "Grant password solo para pruebas (direct access grants habilitado en banco-frontend). El frontend usa Authorization Code + PKCE.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "banco-frontend",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "admin",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "openid",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token emitido', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('token', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token de autor",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloak}}/realms/banco-preguntas/protocol/openid-connect/token",
+            "description": "Grant password solo para pruebas (direct access grants habilitado en banco-frontend). El frontend usa Authorization Code + PKCE.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "banco-frontend",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "autor",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "openid",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token emitido', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenAutor', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token de revisor1",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloak}}/realms/banco-preguntas/protocol/openid-connect/token",
+            "description": "Grant password solo para pruebas (direct access grants habilitado en banco-frontend). El frontend usa Authorization Code + PKCE.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "banco-frontend",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "revisor1",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "openid",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token emitido', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenRevisor', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Usuarios y roles (administrador)",
+      "item": [
+        {
+          "name": "Registrar usuario (crea la cuenta en Keycloak)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/usuarios",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"autor2\",\n  \"nombreCompleto\": \"Autora Segunda\",\n  \"email\": \"autor2@unicauca.edu.co\",\n  \"rol\": \"AUTOR\",\n  \"password\": \"Clave#2026\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('usuarioNuevoId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar revisores",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/usuarios?rol=REVISOR",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mi perfil",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/usuarios/yo",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Desactivar usuario (deshabilita la cuenta en Keycloak)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/usuarios/{{usuarioNuevoId}}/estado",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"INACTIVO\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Un autor NO puede registrar usuarios (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/usuarios",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAutor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"x\",\n  \"nombreCompleto\": \"X Y\",\n  \"rol\": \"AUTOR\",\n  \"password\": \"Clave#1\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sin token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/preguntas",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Flujo de preguntas (HU-1 a HU-6)",
+      "item": [
+        {
+          "name": "Autor crea pregunta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/preguntas",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAutor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Lectura de graficas\",\n  \"contexto\": \"La grafica muestra la produccion de cafe del Cauca entre 2018 y 2023.\",\n  \"enunciado\": \"Segun la grafica, ¿en que ano se produjo el mayor crecimiento?\",\n  \"opcionA\": \"2019\",\n  \"opcionB\": \"2020\",\n  \"opcionC\": \"2021\",\n  \"opcionD\": \"2022\",\n  \"respuestaCorrecta\": \"C\",\n  \"justificacion\": \"Entre 2020 y 2021 la produccion paso de 40 a 65 toneladas.\",\n  \"bibliografia\": \"DANE (2024).\",\n  \"competencia\": \"Razonamiento cuantitativo\",\n  \"tema\": \"Estadistica\",\n  \"subtema\": \"Interpretacion de graficas\",\n  \"dificultad\": \"MEDIA\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('preguntaId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Autor envia a revision",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/preguntas/{{preguntaId}}/estado",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAutor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"PENDIENTE_REVISION\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin asigna revisor1 (fachada)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/fachada/preguntas/{{preguntaId}}/revisores",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revisorIds\": [\n    3\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Bandeja de revisor1",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/fachada/revisores/3/asignaciones",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRevisor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().find(i => i.revision.preguntaId == pm.collectionVariables.get('preguntaId'));",
+                  "pm.collectionVariables.set('revisionId', r.revision.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revisor1 rechaza con observaciones",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/revisiones/{{revisionId}}/evaluar",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRevisor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resultado\": \"RECHAZADA\",\n  \"observaciones\": \"El distractor A es poco plausible.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('trae el dictamen final', () => pm.expect(pm.response.json().progreso.dictamenFinal).to.eql('RECHAZADA'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Autor ve el historial de revisiones (HU-6)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/fachada/preguntas/{{preguntaId}}/historial",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAutor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Autor crea version mejorada y la reenvia (HU-6)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api}}/preguntas/{{preguntaId}}/versiones",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAutor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contenido\": {\n    \"titulo\": \"Lectura de graficas\",\n    \"contexto\": \"La grafica muestra la produccion de cafe del Cauca entre 2018 y 2023.\",\n    \"enunciado\": \"Segun la grafica, ¿en que ano se produjo el mayor crecimiento?\",\n    \"opcionA\": \"2018\",\n    \"opcionB\": \"2020\",\n    \"opcionC\": \"2021\",\n    \"opcionD\": \"2022\",\n    \"respuestaCorrecta\": \"C\",\n    \"justificacion\": \"Entre 2020 y 2021 la produccion paso de 40 a 65 toneladas.\",\n    \"bibliografia\": \"DANE (2024).\",\n    \"competencia\": \"Razonamiento cuantitativo\",\n    \"tema\": \"Estadistica\",\n    \"subtema\": \"Interpretacion de graficas\",\n    \"dificultad\": \"MEDIA\"\n  },\n  \"enviarARevision\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Versiones de la pregunta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/preguntas/{{preguntaId}}/versiones",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAutor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Notificaciones del revisor",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/notificaciones",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRevisor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Traza de auditoria de la pregunta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/auditoria/preguntas/{{preguntaId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Auditoria general (solo admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api}}/auditoria?tipo=PreguntaVersionada",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. API de administracion de Keycloak (opcional)",
+      "item": [
+        {
+          "name": "Token admin-cli (realm master)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{keycloak}}/realms/master/protocol/openid-connect/token",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "admin-cli",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "admin",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "admin",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('tokenKcAdmin', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Usuarios del realm",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{keycloak}}/admin/realms/banco-preguntas/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenKcAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Roles del realm",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{keycloak}}/admin/realms/banco-preguntas/roles",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenKcAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
