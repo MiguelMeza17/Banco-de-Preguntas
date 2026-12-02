@@ -14,7 +14,7 @@
 
   const VISTAS = {
     AUTOR: [['mis-preguntas', 'Mis preguntas'], ['nueva', 'Nueva pregunta']],
-    ADMINISTRADOR: [['banco', 'Banco de preguntas'], ['pendientes', 'Pendientes de revisión']],
+    ADMINISTRADOR: [['banco', 'Banco de preguntas'], ['pendientes', 'Pendientes de revisión'], ['auditoria', 'Auditoría']],
     REVISOR: [['mis-revisiones', 'Mis revisiones']],
     DOCENTE: [['publicadas', 'Banco publicado']],
     ESTUDIANTE: [['publicadas', 'Banco publicado']]
@@ -53,28 +53,14 @@
 
   // ------------------------------------------------------------------ acceso
 
-  $('#ir-registro').onclick = (e) => { e.preventDefault(); $('#form-login').classList.add('oculto'); $('#form-registro').classList.remove('oculto'); };
-  $('#ir-login').onclick = (e) => { e.preventDefault(); $('#form-registro').classList.add('oculto'); $('#form-login').classList.remove('oculto'); };
+  $('#btn-ingresar').onclick = () => Auth.iniciarSesion();
+  $('#btn-salir').onclick = () => Auth.cerrarSesion();
 
-  $('#form-login').onsubmit = async (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    try {
-      iniciarSesion(await Api.login(f.get('login'), f.get('password')));
-    } catch (err) { errorDe(err); }
-  };
-
-  $('#form-registro').onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await Api.registrar(Object.fromEntries(new FormData(e.target)));
-      aviso('Cuenta creada. Ya puede ingresar.');
-      e.target.reset();
-      $('#ir-login').click();
-    } catch (err) { errorDe(err); }
-  };
-
-  $('#btn-salir').onclick = () => { sessionStorage.removeItem('usuario'); location.reload(); };
+  function errorAcceso(texto) {
+    const p = $('#error-acceso');
+    p.textContent = texto;
+    p.classList.remove('oculto');
+  }
 
   function iniciarSesion(u) {
     usuario = u;
@@ -103,6 +89,7 @@
       publicadas: vistaListado,
       nueva: () => vistaFormulario(),
       'mis-revisiones': vistaRevisiones,
+      auditoria: vistaAuditoria,
       notificaciones: vistaNotificaciones
     }[vista])();
   }
@@ -179,7 +166,7 @@
   function filaPregunta(p) {
     return `<tr>
       <td>${p.id}</td>
-      <td><strong>${esc(p.titulo)}</strong></td>
+      <td><strong>${esc(p.titulo)}</strong>${p.version > 1 ? `<span class="version">v${p.version}</span>` : ''}</td>
       <td>${esc(p.competencia)}<br><small class="sutil">${esc(p.tema)} · ${esc(p.subtema)}</small></td>
       <td>${esc(p.dificultad)}</td>
       <td>${chip(p.estado)}</td>
@@ -194,7 +181,8 @@
     const esAutor = usuario.rol === 'AUTOR' && p.autorId === usuario.id;
     const esAdmin = usuario.rol === 'ADMINISTRADOR';
     if (esAutor && p.estado === 'BORRADOR') botones.push(b('editar', 'Editar'), b('enviar', 'Enviar a revisión', 'primario'));
-    if (esAutor && p.estado === 'RECHAZADA') botones.push(b('corregir', 'Corregir'));
+    if (esAutor && p.estado === 'RECHAZADA') botones.push(b('version', 'Crear versión mejorada', 'primario'));
+    if ((esAutor || esAdmin) && (p.version > 1 || !['BORRADOR', 'PENDIENTE_REVISION'].includes(p.estado))) botones.push(b('historial', 'Historial'));
     if (esAdmin && p.estado === 'PENDIENTE_REVISION') botones.push(b('asignar', 'Asignar revisores', 'primario'));
     if (esAdmin && p.estado === 'APROBADA') botones.push(b('publicar', 'Publicar', 'primario'));
     if ((esAdmin || esAutor) && ['BORRADOR', 'APROBADA', 'RECHAZADA', 'PUBLICADA'].includes(p.estado)) botones.push(b('archivar', 'Archivar', 'peligro'));
@@ -207,19 +195,17 @@
         case 'ver': return verPregunta(id);
         case 'editar': return vistaFormulario(await Api.pregunta(id));
         case 'enviar':
-          await Api.cambiarEstado(id, 'PENDIENTE_REVISION', usuario.id);
+          await Api.cambiarEstado(id, 'PENDIENTE_REVISION');
           aviso('Pregunta enviada a revisión. Se notificó al administrador.');
           break;
-        case 'corregir':
-          await Api.cambiarEstado(id, 'BORRADOR', usuario.id);
-          aviso('La pregunta volvió a Borrador para que la corrija.');
-          break;
+        case 'version': return vistaFormulario(await Api.pregunta(id), { version: true });
+        case 'historial': return verHistorial(id);
         case 'publicar':
-          await Api.cambiarEstado(id, 'PUBLICADA', usuario.id);
+          await Api.cambiarEstado(id, 'PUBLICADA');
           aviso('Pregunta publicada en el banco.');
           break;
         case 'archivar':
-          await Api.cambiarEstado(id, 'ARCHIVADA', usuario.id);
+          await Api.cambiarEstado(id, 'ARCHIVADA');
           aviso('Pregunta archivada.');
           break;
         case 'asignar': return dialogoAsignar(id);
@@ -264,10 +250,13 @@
 
   // ------------------------------------------------------------------ crear / editar (HU-1, RF-06)
 
-  function vistaFormulario(p = null) {
+  function vistaFormulario(p = null, { version = false } = {}) {
     const v = (campo) => esc(p ? p[campo] : '');
+    const titulo = version ? `Versión mejorada de la pregunta #${p.id} (v${p.version} → v${p.version + 1})`
+      : (p ? 'Editar pregunta #' + p.id : 'Nueva pregunta');
     $('#contenido').innerHTML = `
-      <h2>${p ? 'Editar pregunta #' + p.id : 'Nueva pregunta'}</h2>
+      <h2>${titulo}</h2>
+      ${version ? '<p class="sutil">Corrija la pregunta según las observaciones de los revisores (botón «Ver observaciones»). La versión rechazada queda archivada, no se borra.</p><p><button type="button" class="mini" id="ver-observaciones">Ver observaciones</button></p>' : ''}
       <form id="form-pregunta" class="tarjeta formulario dos-columnas">
         <label class="ancho">Título <input name="titulo" value="${v('titulo')}" required></label>
         <label>Competencia <input name="competencia" value="${v('competencia')}" required placeholder="Ej. Razonamiento cuantitativo"></label>
@@ -283,17 +272,28 @@
         <label class="ancho">Justificación de la respuesta <textarea name="justificacion" rows="3" required>${v('justificacion')}</textarea></label>
         <label class="ancho">Bibliografía <input name="bibliografia" value="${v('bibliografia')}" required></label>
         <p class="sutil ancho">No use opciones como "Todas las anteriores" ni "Ninguna de las anteriores".</p>
+        ${version ? '<label class="ancho check-linea"><input type="checkbox" name="enviarARevision" checked> Enviar la nueva versión a revisión al guardar</label>' : ''}
         <div class="ancho fila-botones">
-          <button type="submit" class="primario">${p ? 'Guardar cambios' : 'Crear en borrador'}</button>
+          <button type="submit" class="primario">${version ? 'Crear versión mejorada' : (p ? 'Guardar cambios' : 'Crear en borrador')}</button>
         </div>
       </form>`;
+    if (version) $('#ver-observaciones').onclick = () => verHistorial(p.id);
     $('#form-pregunta').onsubmit = async (e) => {
       e.preventDefault();
-      const datos = { ...Object.fromEntries(new FormData(e.target)), usuarioId: usuario.id };
+      const datos = Object.fromEntries(new FormData(e.target));
+      const enviar = datos.enviarARevision === 'on';
+      delete datos.enviarARevision;
       try {
-        if (p) await Api.editarPregunta(p.id, datos);
-        else await Api.crearPregunta(datos);
-        aviso(p ? 'Cambios guardados.' : 'Pregunta creada en Borrador.');
+        if (version) {
+          const nueva = await Api.crearVersion(p.id, datos, enviar);
+          aviso(`Versión ${nueva.version} creada (${ESTADOS[nueva.estado]}). Se notificó a los revisores anteriores y al administrador.`);
+        } else if (p) {
+          await Api.editarPregunta(p.id, datos);
+          aviso('Cambios guardados.');
+        } else {
+          await Api.crearPregunta(datos);
+          aviso('Pregunta creada en Borrador.');
+        }
         mostrar('mis-preguntas');
       } catch (err) { errorDe(err); }
     };
@@ -339,8 +339,9 @@
       }
       caja.innerHTML = `<div class="lista-revisiones">${items.map(({ revision: r, pregunta: p }) => `
         <article class="tarjeta revision">
-          <div class="cabecera-pregunta"><h3>${esc(p ? p.titulo : 'Pregunta ' + r.preguntaId)}</h3>${chip(r.estado, ESTADOS_REVISION)}</div>
+          <div class="cabecera-pregunta"><h3>${esc(p ? p.titulo : 'Pregunta ' + r.preguntaId)}${p && p.version > 1 ? `<span class="version">v${p.version}</span>` : ''}</h3>${chip(r.estado, ESTADOS_REVISION)}</div>
           <p class="sutil">${p ? esc(p.competencia) + ' · ' + esc(p.tema) : ''} · asignada ${fecha(r.fechaAsignacion)}</p>
+          ${p ? `<p class="progreso">Su dictamen: ${chip(r.estado, ESTADOS_REVISION)} · Estado de la pregunta: ${chip(p.estado)}</p>` : ''}
           ${r.observaciones ? `<p class="observacion">${esc(r.observaciones)}</p>` : ''}
           <button class="mini ${['ASIGNADA', 'EN_REVISION'].includes(r.estado) ? 'primario' : ''}" data-revision="${r.id}">
             ${['ASIGNADA', 'EN_REVISION'].includes(r.estado) ? 'Leer y evaluar' : 'Ver'}</button>
@@ -356,7 +357,7 @@
     let r = revision;
     const pendiente = ['ASIGNADA', 'EN_REVISION'].includes(r.estado);
     if (r.estado === 'ASIGNADA') {
-      try { r = await Api.iniciarRevision(r.id, usuario.id); } catch (e) { errorDe(e); }
+      try { r = await Api.iniciarRevision(r.id); } catch (e) { errorDe(e); }
     }
     abrirDialogo(`
       ${pregunta ? htmlPregunta(pregunta) : '<p class="vacio">La pregunta ya no está disponible.</p>'}
@@ -376,13 +377,91 @@
         e.preventDefault();
         const resultado = e.submitter.value;
         try {
-          await Api.evaluar(r.id, usuario.id, resultado, new FormData(form).get('observaciones'));
+          const { progreso } = await Api.evaluar(r.id, resultado, new FormData(form).get('observaciones'));
           cerrarDialogo();
-          aviso(resultado === 'APROBADA' ? 'Pregunta aprobada.' : 'Pregunta rechazada con observaciones.');
+          // Correccion del corte 2: el dictamen final llega en la respuesta, no hay que esperar al evento.
+          aviso(progreso.completa
+            ? `Revisión completa: la pregunta quedó ${ESTADOS[progreso.dictamenFinal]}.`
+            : `Su dictamen quedó registrado. Faltan ${progreso.pendientes} revisor(es); la pregunta sigue En revisión.`);
           vistaRevisiones();
+          setTimeout(() => { if (vistaActual === 'mis-revisiones') vistaRevisiones(); }, 1200);
         } catch (err) { errorDe(err); }
       };
     }
+  }
+
+  // ------------------------------------------------------------------ historial de revisiones (HU-6)
+
+  async function verHistorial(id) {
+    try {
+      const h = await Api.historial(id);
+      const rondas = h.versiones.map(({ pregunta: p, progreso, revisiones }, i) => {
+        const actual = i === h.versiones.length - 1;
+        const estadoRevision = progreso && progreso.asignados
+          ? (progreso.completa ? `Dictamen final: ${chip(progreso.dictamenFinal)}` : `${progreso.evaluados} de ${progreso.asignados} revisores han evaluado`)
+          : 'Sin revisores asignados';
+        return `<section class="ronda ${actual ? 'actual' : ''}">
+          <h4>Versión ${p.version} ${chip(p.estado)} <small class="sutil">pregunta #${p.id} · ${fecha(p.fechaCreacion)}</small></h4>
+          <p class="progreso">${estadoRevision}</p>
+          ${revisiones.length ? `<ul class="historial">${revisiones.map((r) => `
+            <li>${chip(r.estado, ESTADOS_REVISION)} <b>${esc(r.revisorNombre)}</b>
+              <small class="sutil">asignada ${fecha(r.fechaAsignacion)}${r.fechaEvaluacion ? ' · evaluada ' + fecha(r.fechaEvaluacion) : ''}</small>
+              ${r.observaciones ? `<p class="observacion">${esc(r.observaciones)}</p>` : ''}</li>`).join('')}</ul>` : ''}
+        </section>`;
+      }).join('');
+      const ultima = h.versiones[h.versiones.length - 1].pregunta;
+      const puedeMejorar = usuario.rol === 'AUTOR' && ultima.autorId === usuario.id && ultima.estado === 'RECHAZADA';
+      abrirDialogo(`<h3>Historial de revisiones</h3>
+        <p class="sutil">${h.totalVersiones} versión(es). Las observaciones de cada ronda ayudan a sacar la siguiente versión.</p>
+        ${rondas}
+        ${puedeMejorar ? `<button class="primario" id="mejorar-desde-historial">Crear versión mejorada de la v${ultima.version}</button>` : ''}
+        ${['AUTOR', 'ADMINISTRADOR'].includes(usuario.rol) ? `<button class="enlace" id="ver-traza">Ver traza de auditoría</button>` : ''}`);
+      if (puedeMejorar) $('#mejorar-desde-historial').onclick = async () => { cerrarDialogo(); vistaFormulario(await Api.pregunta(ultima.id), { version: true }); };
+      const traza = $('#ver-traza');
+      if (traza) traza.onclick = () => verTraza(h.versiones.map((v) => v.pregunta.id));
+    } catch (e) { errorDe(e); }
+  }
+
+  // ------------------------------------------------------------------ auditoria (RF-29, RF-30)
+
+  const lineaTraza = (r) => `<li class="${r.usuarioId ? '' : 'sistema'}"><small>${fecha(r.ocurridoEn)}</small>
+    <span><b>${esc(r.tipoEvento)}</b> · ${esc(r.descripcion)} <small class="sutil">${r.usuarioId ? 'usuario ' + r.usuarioId : 'sistema'}${r.preguntaId ? ' · pregunta #' + r.preguntaId : ''}</small></span></li>`;
+
+  async function verTraza(ids) {
+    try {
+      const listas = await Promise.all(ids.map((id) => Api.trazaPregunta(id)));
+      const todas = listas.flat().sort((a, b) => new Date(a.ocurridoEn) - new Date(b.ocurridoEn));
+      abrirDialogo(`<h3>Traza de auditoría</h3>
+        ${todas.length ? `<ul class="traza">${todas.map(lineaTraza).join('')}</ul>` : '<p class="vacio">Sin registros todavía.</p>'}`);
+    } catch (e) { errorDe(e); }
+  }
+
+  async function vistaAuditoria(paginaAuditoria = 0) {
+    $('#contenido').innerHTML = `<h2>Auditoría</h2>
+      <form id="filtros-auditoria" class="filtros tarjeta">
+        <label>Pregunta # <input name="preguntaId" type="number" min="1"></label>
+        <label>Usuario # <input name="usuarioId" type="number" min="1"></label>
+        <label>Evento <select name="tipo"><option value="">Todos</option>
+          ${['PreguntaCreada', 'PreguntaEditada', 'PreguntaEnviadaARevision', 'PreguntaCambioDeEstado', 'PreguntaVersionada', 'RevisoresAsignados', 'PreguntaEvaluada']
+            .map((t) => `<option>${t}</option>`).join('')}</select></label>
+        <button class="primario">Filtrar</button>
+      </form>
+      <div id="resultados"></div>`;
+    const cargar = async (filtrosAuditoria, pag) => {
+      try {
+        const datos = await Api.auditoria({ ...filtrosAuditoria, pagina: pag, tamano: 20 });
+        $('#resultados').innerHTML = datos.contenido.length
+          ? `<ul class="traza">${datos.contenido.map(lineaTraza).join('')}</ul>
+             <div class="paginacion"><button data-pag="-1" ${pag === 0 ? 'disabled' : ''}>‹ Anterior</button>
+             <span>Página ${pag + 1} de ${Math.max(datos.totalPaginas, 1)} · ${datos.totalElementos} registros</span>
+             <button data-pag="1" ${pag + 1 >= datos.totalPaginas ? 'disabled' : ''}>Siguiente ›</button></div>`
+          : '<p class="vacio">No hay registros con esos filtros.</p>';
+        const pagBar = $('#resultados .paginacion');
+        if (pagBar) pagBar.onclick = (ev) => { const b = ev.target.closest('[data-pag]'); if (b && !b.disabled) cargar(filtrosAuditoria, pag + Number(b.dataset.pag)); };
+      } catch (e) { errorDe(e); }
+    };
+    $('#filtros-auditoria').onsubmit = (e) => { e.preventDefault(); cargar(Object.fromEntries(new FormData(e.target)), 0); };
+    cargar({}, paginaAuditoria);
   }
 
   // ------------------------------------------------------------------ notificaciones
@@ -390,7 +469,7 @@
   async function actualizarContador() {
     if (!usuario) return;
     try {
-      const lista = await Api.notificaciones(usuario.id, usuario.rol);
+      const lista = await Api.notificaciones();
       const sinLeer = lista.filter((n) => !n.leida).length;
       const c = $('#contador');
       c.textContent = sinLeer;
@@ -402,7 +481,7 @@
   async function vistaNotificaciones() {
     $('#contenido').innerHTML = '<h2>Notificaciones</h2><div id="resultados"><p class="sutil">Cargando…</p></div>';
     try {
-      const lista = await Api.notificaciones(usuario.id, usuario.rol);
+      const lista = await Api.notificaciones();
       const caja = $('#resultados');
       caja.innerHTML = lista.length ? `<ul class="notificaciones">${lista.map((n) => `
         <li class="tarjeta ${n.leida ? 'leida' : ''}">
@@ -419,5 +498,20 @@
   }
 
   // ------------------------------------------------------------------ inicio
-  if (usuario) iniciarSesion(usuario);
+
+  (async () => {
+    try {
+      await Auth.procesarRetorno();
+      if (!Auth.autenticado()) return;
+      if (!usuario) {
+        usuario = await Api.yo();
+        sessionStorage.setItem('usuario', JSON.stringify(usuario));
+      }
+      iniciarSesion(usuario);
+    } catch (e) {
+      Auth.cerrarLocal();
+      sessionStorage.removeItem('usuario');
+      errorAcceso(e.message);
+    }
+  })();
 })();
