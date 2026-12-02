@@ -1,9 +1,12 @@
-package co.unicauca.bancopreguntas.preguntas.infraestructura.mensajeria;
+package co.unicauca.bancopreguntas.preguntas.infraestructura.salida.mensajeria;
 
-import co.unicauca.bancopreguntas.preguntas.evento.PreguntaCreada;
-import co.unicauca.bancopreguntas.preguntas.evento.PreguntaEnviadaARevision;
-import co.unicauca.bancopreguntas.preguntas.evento.PreguntaEvaluada;
-import co.unicauca.bancopreguntas.preguntas.evento.RevisoresAsignados;
+import co.unicauca.bancopreguntas.preguntas.dominio.evento.PreguntaCambioDeEstado;
+import co.unicauca.bancopreguntas.preguntas.dominio.evento.PreguntaCreada;
+import co.unicauca.bancopreguntas.preguntas.dominio.evento.PreguntaEditada;
+import co.unicauca.bancopreguntas.preguntas.dominio.evento.PreguntaEnviadaARevision;
+import co.unicauca.bancopreguntas.preguntas.dominio.evento.PreguntaVersionada;
+import co.unicauca.bancopreguntas.preguntas.infraestructura.entrada.mensajeria.PreguntaEvaluadaMensaje;
+import co.unicauca.bancopreguntas.preguntas.infraestructura.entrada.mensajeria.RevisoresAsignadosMensaje;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.jms.ConnectionFactory;
 import org.springframework.boot.autoconfigure.jms.DefaultJmsListenerContainerFactoryConfigurer;
@@ -35,9 +38,12 @@ public class MensajeriaConfig {
         convertidor.setTypeIdPropertyName("_tipo");
         convertidor.setTypeIdMappings(Map.of(
                 "PreguntaCreada", PreguntaCreada.class,
+                "PreguntaEditada", PreguntaEditada.class,
                 "PreguntaEnviadaARevision", PreguntaEnviadaARevision.class,
-                "RevisoresAsignados", RevisoresAsignados.class,
-                "PreguntaEvaluada", PreguntaEvaluada.class));
+                "PreguntaCambioDeEstado", PreguntaCambioDeEstado.class,
+                "PreguntaVersionada", PreguntaVersionada.class,
+                "RevisoresAsignados", RevisoresAsignadosMensaje.class,
+                "PreguntaEvaluada", PreguntaEvaluadaMensaje.class));
         convertidor.setObjectMapper(objectMapper);
         return convertidor;
     }

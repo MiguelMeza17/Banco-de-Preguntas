@@ -1,7 +1,7 @@
-package co.unicauca.bancopreguntas.preguntas.infraestructura.mensajeria;
+package co.unicauca.bancopreguntas.preguntas.infraestructura.salida.mensajeria;
 
-import co.unicauca.bancopreguntas.preguntas.evento.EventoIntegracion;
-import co.unicauca.bancopreguntas.preguntas.evento.PublicadorEventos;
+import co.unicauca.bancopreguntas.preguntas.dominio.evento.EventoDominio;
+import co.unicauca.bancopreguntas.preguntas.dominio.puerto.PublicadorEventos;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
@@ -19,7 +19,7 @@ public class PublicadorEventosSpring implements PublicadorEventos {
     }
 
     @Override
-    public void publicar(EventoIntegracion evento) {
+    public void publicar(EventoDominio evento) {
         publisher.publishEvent(evento);
     }
 }
