@@ -205,3 +205,347 @@ datos), *colas de mensajes* (bus de eventos con suscripciones durables), *consum
 | **Medición** | 100 % de los intentos no autorizados bloqueados (verificado por las pruebas automatizadas 401/403 de cada servicio y por la prueba de punta a punta). |
 
 ---
+
+## 5. Arquitectura y diseño (modelo C4)
+
+### 5.1 Segunda iteración (resumen)
+
+En el corte 2 el monolito se dividió en `usuarios-service`, `preguntas-service`, `revision-service` y
+`notificaciones-service`, cada uno con su base de datos, comunicados por un bus de eventos
+(ActiveMQ Artemis) y expuestos a un frontend web por un API Gateway con fachada. El detalle está en
+[`docs/corte2/ARQUITECTURA-C4.md`](../corte2/ARQUITECTURA-C4.md). La tercera iteración conserva esa
+base y agrega lo que se ve en los diagramas siguientes.
+
+### 5.2 Nivel 1 — Contexto del sistema (tercera iteración)
+
+```mermaid
+flowchart TB
+    autor["👤 Autor de preguntas<br/>Crea preguntas y saca versiones mejoradas"]
+    admin["👤 Administrador<br/>Gestiona usuarios, asigna revisores, publica, audita"]
+    revisor["👤 Revisor<br/>Evalúa las preguntas asignadas"]
+    docente["👤 Docente / Estudiante<br/>Consulta el banco publicado"]
+    sistema["🖥️ Sistema Banco de Preguntas Saber Pro<br/>Gestión, validación, revisión por pares,<br/>versionado y auditoría de preguntas"]
+    kc["🔐 Keycloak<br/>Proveedor de identidad (OIDC)<br/>Autentica y emite tokens JWT"]
+    correo["✉️ Servicio de correo<br/>(simulado)"]
+
+    autor & admin & revisor & docente -->|"usa (navegador)"| sistema
+    autor & admin & revisor & docente -->|"inicia sesión"| kc
+    kc -->|"token JWT firmado (roles, usuario_id)"| sistema
+    sistema -->|"crea cuentas y asigna roles (API de administración)"| kc
+    sistema -. "avisos" .-> correo
+```
+
+### 5.3 Nivel 2 — Contenedores
+
+```mermaid
+flowchart TB
+    nav["Navegador<br/>(usuario)"]
+    kc["Keycloak 26<br/>realm banco-preguntas<br/>:8180"]
+    kcdb[("PostgreSQL<br/>keycloak")]
+
+    subgraph sistema["Sistema Banco de Preguntas (docker compose)"]
+        front["frontend-web<br/>HTML + JS, login OIDC con PKCE<br/>:3000"]
+        gw["api-gateway<br/>Spring Cloud Gateway<br/>Resource server JWT · Rutas · Fachada<br/>:8080"]
+        us["usuarios-service<br/>Perfiles y roles<br/>:8081"]
+        ps["preguntas-service<br/>Autoría — HEXAGONAL + DDD<br/>:8082"]
+        rs["revision-service<br/>Revisión por pares<br/>:8083"]
+        ns["notificaciones-service<br/>Avisos<br/>:8085"]
+        as["auditoria-service<br/>Traza inmutable<br/>:8086"]
+        bus[("event-bus<br/>ActiveMQ Artemis<br/>:61616")]
+        dbu[("PostgreSQL<br/>usuarios")]
+        dbp[("PostgreSQL<br/>preguntas")]
+        dbr[("PostgreSQL<br/>revisión")]
+        dbn[("PostgreSQL<br/>notificaciones")]
+        dba[("PostgreSQL<br/>auditoría")]
+    end
+
+    nav -->|"HTTPS / HTML"| front
+    nav -->|"1. login (PKCE)"| kc
+    nav -->|"2. REST + Bearer JWT"| gw
+    gw -->|"valida firma con JWKS"| kc
+    gw -->|"REST + mismo JWT (token relay)"| us & ps & rs & ns & as
+    us -->|"API admin (client credentials)"| kc
+    kc --- kcdb
+    us --- dbu
+    ps --- dbp
+    rs --- dbr
+    ns --- dbn
+    as --- dba
+    ps -->|"PreguntaCreada, Editada, EnviadaARevision,<br/>CambioDeEstado, Versionada"| bus
+    rs -->|"RevisoresAsignados, PreguntaEvaluada"| bus
+    bus -->|"eventos de revisión"| ps
+    bus -->|"todos los de interés"| ns
+    bus -->|"todos"| as
+```
+
+Cada contenedor de negocio valida por su cuenta el JWT (resource server). Las bases de datos y el bus
+guardan sus datos en **volúmenes de Docker** (sección 7).
+
+### 5.4 Aspectos de seguridad: autenticación con Keycloak y JWT
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Usuario
+    participant F as frontend-web
+    participant K as Keycloak
+    participant G as api-gateway
+    participant P as preguntas-service
+    U->>F: Abre la aplicación
+    F->>K: Redirige a /auth (code_challenge S256, PKCE)
+    U->>K: Usuario y contraseña (nunca pasan por el frontend)
+    K-->>F: Redirige con ?code
+    F->>K: POST /token (code + code_verifier)
+    K-->>F: access_token JWT (iss, exp, realm_access.roles, usuario_id) + refresh_token
+    F->>G: POST /api/preguntas  Authorization: Bearer JWT
+    G->>G: Valida firma (llaves JWKS de Keycloak en caché), iss y exp.<br/>Reglas por ruta (p. ej. asignar exige ADMINISTRADOR)
+    G->>P: Reenvía la petición con el mismo JWT
+    P->>P: Vuelve a validar el JWT y aplica @PreAuthorize hasRole AUTOR.<br/>autorId sale del claim usuario_id
+    P-->>G: 201 Created
+    G-->>F: 201 Created
+    Note over F,K: Antes de vencer, el frontend renueva el token con el refresh_token.<br/>"Salir" cierra la sesión en Keycloak.
+```
+
+| Elemento | Decisión |
+|---|---|
+| Realm | `banco-preguntas`, importado automáticamente desde `keycloak/realm-banco-preguntas.json` (roles, clientes, mapper, usuarios demo, política de contraseñas, protección contra fuerza bruta, eventos de login activados para RNF-09). |
+| Roles de realm | `ADMINISTRADOR`, `AUTOR`, `REVISOR`, `DOCENTE`, `ESTUDIANTE` → en Spring `ROLE_<ROL>`. |
+| Cliente `banco-frontend` | Público, flujo Authorization Code + **PKCE S256**. Tiene *direct access grants* solo para probar desde Postman. |
+| Claim `usuario_id` | Mapper de atributo de usuario: enlaza la cuenta de Keycloak con el perfil de `usuarios-service`. Los servicios lo usan como identidad; nunca confían en un `usuarioId` enviado en el cuerpo. |
+| Cliente `usuarios-service` | Confidencial con *service account* (`manage-users`): el administrador registra usuarios por `POST /api/usuarios` (o Postman) y el servicio crea la cuenta en Keycloak con su rol y su `usuario_id`. Las contraseñas solo las guarda Keycloak (hash seguro, RNF-08). |
+| Validación | Gateway y servicios son *resource servers* OAuth2: validan la firma RS256 con las llaves públicas (JWKS), el emisor y la expiración. |
+| Autorización | En el gateway por ruta (primera barrera) y en cada servicio con `@PreAuthorize` (defensa en profundidad). |
+
+### 5.5 Nivel 3 — Componentes de `preguntas-service` (arquitectura hexagonal + DDD)
+
+```mermaid
+flowchart LR
+    gw["api-gateway"]
+    bus[("event-bus")]
+    db[("PostgreSQL preguntas")]
+
+    subgraph infra_in["Infraestructura · adaptadores de ENTRADA"]
+        ctrl["PreguntaController<br/>REST + seguridad"]
+        adap["PreguntaRequestAdapter<br/>Adapter"]
+        cons["ConsumidorEventosRevision<br/>JMS (Observer)"]
+    end
+
+    subgraph app["Aplicación · casos de uso"]
+        pin["Puertos de entrada<br/>CrearPregunta · EditarPregunta · ConsultarPreguntas<br/>CambiarEstado · RegistrarResultadoRevision<br/>CrearVersionMejorada"]
+        svc["Servicios de aplicación<br/>(una clase por caso de uso)"]
+    end
+
+    subgraph dom["Dominio · Java puro (DDD)"]
+        agg["Pregunta<br/>raíz del agregado<br/>Builder · Prototype"]
+        vo["Opciones · Clasificacion · Dictamen<br/>objetos de valor"]
+        st["EstadoPregunta<br/>State (7 estados)"]
+        fab["FabricaPreguntas / CreadorPregunta<br/>Factory Method + Template Method"]
+        val["ValidadorEstructural<br/>Chain of Responsibility"]
+        ev["Eventos de dominio"]
+        pout["Puertos de salida<br/>RepositorioPreguntas · PublicadorEventos · UnidadDeTrabajo"]
+    end
+
+    subgraph infra_out["Infraestructura · adaptadores de SALIDA"]
+        jpa["RepositorioPreguntasJpa<br/>+ PreguntaEntidad + MapeadorPregunta"]
+        fil["CombinadorFiltros / EstrategiaFiltro<br/>Strategy → SQL"]
+        pub["PublicadorEventosSpring + ReenvioEventosAlBus<br/>JMS después del commit"]
+        tx["UnidadDeTrabajoSpring<br/>transacciones"]
+    end
+
+    gw --> ctrl --> adap --> pin
+    bus --> cons --> pin
+    pin --> svc
+    svc --> agg & fab & pout
+    fab --> val
+    agg --> st & vo & ev
+    pout -.implementa.- jpa & pub & tx
+    jpa --> fil
+    jpa --> db
+    pub --> bus
+```
+
+**Regla de dependencias:** las flechas siempre apuntan hacia el dominio. El paquete `dominio` no
+importa nada de Spring, JPA, Jackson ni HTTP; la aplicación solo conoce los puertos; los adaptadores
+dependen de los puertos y no al revés. La entidad JPA (`PreguntaEntidad`) es distinta del agregado
+(`Pregunta`), y `MapeadorPregunta` traduce entre los dos.
+
+```text
+preguntas-service/src/main/java/co/unicauca/bancopreguntas/preguntas/
+├── dominio/                       ← núcleo (Java puro)
+│   ├── modelo/                    Pregunta (agregado), Opciones, Clasificacion, Dictamen, estado/ (State)
+│   ├── fabrica/                   Factory Method + FuenteDatosPregunta (objetivo del Adapter)
+│   ├── validacion/                Chain of Responsibility (6 reglas RF-08 a RF-13)
+│   ├── evento/                    eventos de dominio y tópicos
+│   ├── busqueda/                  CriteriosBusqueda, Pagina
+│   └── puerto/                    RepositorioPreguntas, PublicadorEventos, UnidadDeTrabajo
+├── aplicacion/
+│   ├── puerto/entrada/            6 interfaces de casos de uso
+│   └── servicio/                  6 servicios de aplicación
+└── infraestructura/
+    ├── entrada/rest/              controlador, DTO, adaptador, manejo de errores
+    ├── entrada/mensajeria/        consumidor de eventos de revisión
+    ├── salida/persistencia/       entidad JPA, mapeador, repositorio, filtros (Strategy), transacción
+    ├── salida/mensajeria/         publicación al bus
+    └── config/                    ensamblado del hexágono, seguridad, OpenAPI
+```
+
+### 5.6 Nivel 3 — Componentes de los demás contenedores
+
+| Contenedor | Componentes principales |
+|---|---|
+| `api-gateway` | `SeguridadConfig` (resource server, reglas por ruta, CORS), rutas de Spring Cloud Gateway, `BancoPreguntasFacade` (Facade) con `ClientesMicroservicios` y `ReenvioToken` (token relay). Operaciones compuestas: bandeja del revisor, detalle, **historial de revisiones de todas las versiones (HU-6)** y asignación validada. |
+| `revision-service` | `RevisionController` (identidad del token), `AsignacionRevisionService`, `EvaluacionRevisionService`, `ConsultaRevisionService`, dominio `Revision` + `EstadoRevision` + **`ProgresoRevision`** (objeto de valor del dictamen final), publicación de eventos. |
+| `usuarios-service` | `UsuarioController` (`/usuarios/yo`, registro solo ADMIN), `UsuarioService`, puerto **`ProveedorIdentidad`** con el adaptador `KeycloakAdminCliente` (API de administración de Keycloak), sincronización de cuentas al arrancar. |
+| `notificaciones-service` | `ConsumidorEventos` (Observer), `NotificacionService` (a quién avisar, incluida la versión mejorada), proyecciones `PreguntaConocida` y `RevisorAsignado`, canal **`CanalConReintentos`** (Decorator) sobre `CanalCorreoSimulado`. |
+| `auditoria-service` | `ConsumidorEventos` (lee el mensaje crudo de los 7 tópicos), `DescriptorEventos` (traduce cada evento a una entrada legible), `RegistroAuditoria` (inmutable), consultas por pregunta, usuario y tipo. |
+
+### 5.7 Nivel 4 — Código: zoom al componente *Versión mejorada* (HU-6)
+
+Como pidió el profesor, el nivel 4 no muestra todas las clases del sistema: hace zoom a **un solo
+componente** del nivel 3, el caso de uso *Crear versión mejorada* de `preguntas-service`, y muestra
+las clases que lo implementan y cómo colaboran.
+
+```mermaid
+classDiagram
+    direction LR
+    class PreguntaController {
+        +crearVersion(id, VersionMejoradaRequest) PreguntaResponse
+        +versiones(id) List~PreguntaResponse~
+    }
+    class CrearVersionMejoradaCasoUso {
+        <<interface · puerto de entrada>>
+        +crearVersionMejorada(id, FuenteDatosPregunta, usuarioId, enviarARevision) Pregunta
+    }
+    class CrearVersionMejoradaServicio {
+        -RepositorioPreguntas repositorio
+        -FabricaPreguntas fabrica
+        -PublicadorEventos eventos
+        -UnidadDeTrabajo transaccion
+        +crearVersionMejorada(...) Pregunta
+    }
+    class Pregunta {
+        <<raíz del agregado>>
+        -int version
+        -Long versionAnteriorId
+        -CodigoEstado estado
+        +crearVersionMejorada(usuarioId, Pregunta contenido) Pregunta
+        ~clonar() Pregunta
+        +enviarARevision(usuarioId)
+        +archivar(usuarioId)
+        +extraerEventos() List~EventoDominio~
+    }
+    class FabricaPreguntas {
+        +crear(FuenteDatosPregunta, autorId) Pregunta
+    }
+    class RepositorioPreguntas {
+        <<interface · puerto de salida>>
+        +guardar(Pregunta) Pregunta
+        +buscarPorId(id) Optional~Pregunta~
+        +buscarVersionSiguiente(id) Optional~Pregunta~
+    }
+    class PublicadorEventos {
+        <<interface · puerto de salida>>
+        +publicar(EventoDominio)
+    }
+    class UnidadDeTrabajo {
+        <<interface · puerto de salida>>
+        +ejecutar(Supplier~T~) T
+    }
+    class PreguntaVersionada {
+        <<evento de dominio>>
+        preguntaId, versionAnteriorId, autorId, version
+    }
+    class RepositorioPreguntasJpa {
+        <<adaptador de salida>>
+    }
+    class PublicadorEventosSpring {
+        <<adaptador de salida>>
+    }
+
+    PreguntaController --> CrearVersionMejoradaCasoUso : usa
+    CrearVersionMejoradaServicio ..|> CrearVersionMejoradaCasoUso
+    CrearVersionMejoradaServicio --> FabricaPreguntas : valida el contenido corregido
+    CrearVersionMejoradaServicio --> Pregunta : crearVersionMejorada()
+    CrearVersionMejoradaServicio --> RepositorioPreguntas
+    CrearVersionMejoradaServicio --> PublicadorEventos
+    CrearVersionMejoradaServicio --> UnidadDeTrabajo
+    Pregunta ..> Pregunta : clonar() — Prototype
+    CrearVersionMejoradaServicio ..> PreguntaVersionada : publica
+    RepositorioPreguntasJpa ..|> RepositorioPreguntas
+    PublicadorEventosSpring ..|> PublicadorEventos
+```
+
+**Cómo funciona:** el servicio de aplicación abre una transacción por el puerto `UnidadDeTrabajo`,
+carga la pregunta rechazada, valida el contenido corregido con la fábrica (Factory Method + Chain of
+Responsibility) y le pide al agregado la versión mejorada. El agregado verifica sus invariantes (solo
+el autor y solo desde Rechazada), se **clona** como versión `n+1` enlazada a la anterior (Prototype) y
+se archiva a sí mismo. El servicio guarda las dos versiones y publica `PreguntaCambioDeEstado`,
+`PreguntaVersionada` y, si se pidió, `PreguntaEnviadaARevision`. Los eventos salen al bus **después
+del commit**.
+
+### 5.8 Flujo de la HU-6 entre servicios
+
+```mermaid
+sequenceDiagram
+    actor A as Autor
+    participant G as api-gateway (fachada)
+    participant P as preguntas-service
+    participant R as revision-service
+    participant B as event-bus
+    participant N as notificaciones-service
+    participant AU as auditoria-service
+    A->>G: GET /api/fachada/preguntas/1/historial
+    G->>P: GET /preguntas/1/versiones
+    G->>R: GET /revisiones/pregunta/{id}/historial (por versión)
+    G-->>A: versiones + revisiones + observaciones + nombres
+    A->>G: POST /api/preguntas/1/versiones {contenido, enviarARevision: true}
+    G->>P: (mismo JWT)
+    P->>P: v1 → Archivada · v2 (Prototype) → Pendiente de revisión
+    P-->>A: 201 v2
+    P-)B: PreguntaCambioDeEstado, PreguntaVersionada, PreguntaEnviadaARevision
+    B-)N: avisa a revisores de v1, administrador y autor
+    B-)AU: registra la traza
+```
+
+---
+
+## 6. Contextos delimitados (actualizado: Auditoría separada)
+
+```mermaid
+flowchart LR
+    subgraph IDENT["Identidad<br/>(Keycloak + usuarios-service)"]
+        I1[Cuenta y credenciales — Keycloak]
+        I2[Perfil y rol — usuarios-service]
+    end
+    subgraph AUT["Autoría<br/>(preguntas-service, hexagonal + DDD)"]
+        A1[Pregunta + versiones]
+        A2[Ciclo de vida — State]
+        A3[Validación estructural]
+    end
+    subgraph REV["Revisión por pares<br/>(revision-service)"]
+        R1[Revisión, dictamen, observaciones]
+        R2[Progreso y dictamen final]
+    end
+    subgraph NOT["Notificaciones<br/>(notificaciones-service)"]
+        N1[Notificación]
+        N2[Proyecciones: autor y revisores por pregunta]
+    end
+    subgraph AUD["Auditoría<br/>(auditoria-service)"]
+        D1[Registro de auditoría inmutable]
+    end
+    AUT -- "PreguntaCreada · Editada · EnviadaARevision<br/>CambioDeEstado · Versionada" --> NOT & AUD
+    REV -- "RevisoresAsignados · PreguntaEvaluada" --> AUT & NOT & AUD
+    IDENT -. "usuario_id en el JWT" .-> AUT & REV & NOT & AUD
+```
+
+| Contexto | Responsabilidad | Lenguaje ubicuo |
+|---|---|---|
+| Identidad | Autenticar (Keycloak), perfiles y roles (usuarios-service). | Cuenta, rol, token, perfil, `usuario_id` |
+| Autoría | Crear, validar, versionar y llevar el ciclo de vida de las preguntas. | Pregunta, versión, borrador, rechazada, versión mejorada |
+| Revisión por pares | Asignar revisores, registrar dictámenes y observaciones, decidir el dictamen final. | Revisión, revisor, dictamen, observación, progreso |
+| Notificaciones | Avisar a los implicados de lo que pasa en los demás contextos. | Notificación, destinatario, bandeja |
+| **Auditoría** (nuevo) | Guardar la traza de qué pasó, a qué pregunta, quién y cuándo (RF-29, RF-30, RNF-09). | Registro, evento, responsable, sistema |
+
+El contrato de eventos completo está en [EVENTOS.md](EVENTOS.md).
+
+---
