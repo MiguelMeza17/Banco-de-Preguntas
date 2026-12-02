@@ -2,6 +2,14 @@ server:
   port: 8081
 
 spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keycloak emite los tokens. issuer-uri valida el claim iss; jwk-set-uri es de donde se
+          # descargan las llaves publicas (en Docker se usa el nombre interno del contenedor).
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/banco-preguntas}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/banco-preguntas/protocol/openid-connect/certs}
   application:
     name: usuarios-service
   datasource:
@@ -22,3 +30,13 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+# Cliente de administracion de Keycloak (crea y sincroniza las cuentas de los perfiles).
+keycloak:
+  admin:
+    habilitado: ${KEYCLOAK_ADMIN_HABILITADO:true}
+    url: ${KEYCLOAK_URL:http://localhost:8180}
+    realm: ${KEYCLOAK_REALM:banco-preguntas}
+    client-id: ${KEYCLOAK_ADMIN_CLIENT_ID:usuarios-service}
+    client-secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET:usuarios-service-secreto-dev}
+    password-demo: ${PASSWORD_DEMO:Demo#2026}

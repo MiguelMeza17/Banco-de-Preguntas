@@ -12,7 +12,10 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * Usuario del sistema. La contrasena nunca se guarda en texto plano: solo su hash Argon2id.
+ * Perfil del usuario dentro del banco de preguntas. Desde el corte 3 las credenciales viven en
+ * Keycloak (que guarda la contrasena con un hash seguro, RNF-08): aqui solo quedan los datos del
+ * perfil, el rol y el enlace con la cuenta externa ({@code idExterno}). El {@code id} de este
+ * perfil viaja en el token como claim {@code usuario_id} y es el que usan los demas servicios.
  */
 @Entity
 @Table(name = "usuarios")
@@ -39,8 +42,9 @@ public class Usuario {
     @Column(nullable = false, length = 10)
     private EstadoUsuario estado;
 
-    @Column(name = "password_hash", nullable = false, length = 200)
-    private String passwordHash;
+    /** Identificador de la cuenta en Keycloak; nulo hasta que se crea alla. */
+    @Column(name = "id_externo", length = 64)
+    private String idExterno;
 
     @Column(name = "fecha_registro", nullable = false)
     private Instant fechaRegistro;
@@ -49,13 +53,12 @@ public class Usuario {
         // requerido por JPA
     }
 
-    public Usuario(String login, String nombreCompleto, String email, Rol rol, String passwordHash) {
+    public Usuario(String login, String nombreCompleto, String email, Rol rol) {
         this.login = login;
         this.nombreCompleto = nombreCompleto;
         this.email = email;
         this.rol = rol;
         this.estado = EstadoUsuario.ACTIVO;
-        this.passwordHash = passwordHash;
         this.fechaRegistro = Instant.now();
     }
 
@@ -64,7 +67,36 @@ public class Usuario {
     }
 
     public void cambiarEstado(EstadoUsuario nuevoEstado) {
+        if (nuevoEstado == null) {
+            throw new IllegalArgumentException("Debe indicar el estado.");
+        }
         this.estado = nuevoEstado;
+    }
+
+    /** Enlaza el perfil con su cuenta en el proveedor de identidad. */
+    public void enlazarCuenta(String idExterno) {
+        if (idExterno == null || idExterno.isBlank()) {
+            throw new IllegalArgumentException("El identificador externo no puede estar vacio.");
+        }
+        this.idExterno = idExterno;
+    }
+
+    public boolean tieneCuentaEnlazada() {
+        return idExterno != null;
+    }
+
+    /** Nombre de pila para el proveedor de identidad (la primera palabra del nombre completo). */
+    public String nombres() {
+        String limpio = nombreCompleto.strip();
+        int espacio = limpio.indexOf(' ');
+        return espacio < 0 ? limpio : limpio.substring(0, espacio);
+    }
+
+    /** Apellidos para el proveedor de identidad; si no hay, se repite el nombre. */
+    public String apellidos() {
+        String limpio = nombreCompleto.strip();
+        int espacio = limpio.indexOf(' ');
+        return espacio < 0 ? limpio : limpio.substring(espacio + 1).strip();
     }
 
     public Long getId() {
@@ -91,8 +123,8 @@ public class Usuario {
         return estado;
     }
 
-    public String getPasswordHash() {
-        return passwordHash;
+    public String getIdExterno() {
+        return idExterno;
     }
 
     public Instant getFechaRegistro() {
