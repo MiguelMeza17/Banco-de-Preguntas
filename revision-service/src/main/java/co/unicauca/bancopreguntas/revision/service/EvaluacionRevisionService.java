@@ -1,6 +1,7 @@
 package co.unicauca.bancopreguntas.revision.service;
 
 import co.unicauca.bancopreguntas.revision.domain.EstadoRevision;
+import co.unicauca.bancopreguntas.revision.domain.ProgresoRevision;
 import co.unicauca.bancopreguntas.revision.domain.Revision;
 import co.unicauca.bancopreguntas.revision.evento.PreguntaEvaluada;
 import co.unicauca.bancopreguntas.revision.evento.PublicadorEventos;
@@ -15,8 +16,8 @@ import java.util.List;
  * Las reglas viven en {@link Revision#evaluar}; el servicio carga, delega, guarda y publica
  * el evento {@link PreguntaEvaluada} para que se notifique al autor y al administrador.
  * <p>
- * Cuando todos los revisores de la pregunta ya evaluaron, el evento lleva el dictamen final:
- * basta un rechazo para que la pregunta quede rechazada.
+ * Cuando todos los revisores de la pregunta ya evaluaron, el evento lleva el dictamen final
+ * ({@link ProgresoRevision}): basta un rechazo para que la pregunta quede rechazada.
  */
 @Service
 public class EvaluacionRevisionService {
@@ -37,16 +38,19 @@ public class EvaluacionRevisionService {
         revision.evaluar(revisorId, resultado, observaciones);
         Revision guardada = revisionRepository.save(revision);
 
-        List<Revision> todas = revisionRepository.findByPreguntaId(guardada.getPreguntaId());
-        boolean completa = todas.stream().allMatch(Revision::tieneDictamen);
-        String dictamenFinal = completa ? dictamenFinal(todas) : null;
-
-        publicadorEventos.publicar(PreguntaEvaluada.de(guardada, completa, dictamenFinal));
+        ProgresoRevision progreso = progresoDe(guardada.getPreguntaId());
+        publicadorEventos.publicar(PreguntaEvaluada.de(guardada, progreso.completa(), progreso.dictamenFinal()));
         return guardada;
     }
 
+    /** Progreso de la revision por pares de una pregunta (cuantos faltan y dictamen final). */
+    @Transactional(readOnly = true)
+    public ProgresoRevision progresoDe(Long preguntaId) {
+        return ProgresoRevision.de(revisionRepository.findByPreguntaId(preguntaId));
+    }
+
     static String dictamenFinal(List<Revision> revisiones) {
-        boolean algunRechazo = revisiones.stream().anyMatch(r -> r.getEstado() == EstadoRevision.RECHAZADA);
-        return (algunRechazo ? EstadoRevision.RECHAZADA : EstadoRevision.APROBADA).name();
+        String dictamen = ProgresoRevision.de(revisiones).dictamenFinal();
+        return dictamen != null ? dictamen : EstadoRevision.APROBADA.name();
     }
 }
