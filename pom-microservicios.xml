@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Agregador del Corte 2: compila y prueba todos los microservicios con un solo comando.
+  Agregador de los microservicios (cortes 2 y 3): compila y prueba todos los microservicios con un solo comando.
     mvnw.cmd -f pom-microservicios.xml package
   El pom.xml de la raiz sigue siendo el monolito Swing del Corte 1.
 -->
@@ -21,6 +21,7 @@
         <module>preguntas-service</module>
         <module>revision-service</module>
         <module>notificaciones-service</module>
+        <module>auditoria-service</module>
         <module>api-gateway</module>
         <module>frontend-web</module>
     </modules>
