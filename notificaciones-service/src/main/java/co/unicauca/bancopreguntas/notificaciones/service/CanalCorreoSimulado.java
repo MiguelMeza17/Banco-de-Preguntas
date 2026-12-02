@@ -3,10 +3,9 @@ package co.unicauca.bancopreguntas.notificaciones.service;
 import co.unicauca.bancopreguntas.notificaciones.domain.Notificacion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 /** Correo simulado: deja el envio en el log en lugar de usar un servidor SMTP real. */
-@Component
+
 public class CanalCorreoSimulado implements CanalNotificacion {
 
     private static final Logger log = LoggerFactory.getLogger(CanalCorreoSimulado.class);
