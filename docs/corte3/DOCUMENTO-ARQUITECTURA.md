@@ -549,3 +549,102 @@ flowchart LR
 El contrato de eventos completo está en [EVENTOS.md](EVENTOS.md).
 
 ---
+
+## 7. Evidencia de la dockerización con Docker Compose y volúmenes
+
+**Archivos:** un `Dockerfile` multi-stage por componente (compila con Maven dentro del contenedor y la
+imagen final solo tiene el JRE y el `.jar`, con usuario sin privilegios y *healthcheck*), y
+`docker-compose.yml` en la raíz. Detalle en [DESPLIEGUE.md](DESPLIEGUE.md).
+
+| Contenedor | Imagen | Puerto | Volumen |
+|---|---|---|---|
+| `keycloak` + `keycloak-db` | `quay.io/keycloak/keycloak:26.0.7`, `postgres:16.4-alpine` | 8180 | `keycloak-datos` |
+| `event-bus` | `banco-preguntas/event-bus:0.3.0` | 61616 | `bus-datos` (journal de Artemis) |
+| `usuarios-service` + `usuarios-db` | propia + Postgres | 8081 | `usuarios-datos` |
+| `preguntas-service` + `preguntas-db` | propia + Postgres | 8082 | `preguntas-datos` |
+| `revision-service` + `revision-db` | propia + Postgres | 8083 | `revision-datos` |
+| `notificaciones-service` + `notificaciones-db` | propia + Postgres | 8085 | `notificaciones-datos` |
+| `auditoria-service` + `auditoria-db` | propia + Postgres | 8086 | `auditoria-datos` |
+| `api-gateway` | propia | 8080 | — |
+| `frontend-web` | propia | 3000 | — |
+
+```powershell
+docker compose up -d --build      # construye y arranca los 15 contenedores
+docker compose ps                 # todos deben quedar "healthy"
+docker volume ls                  # los 7 volúmenes banco-preguntas_*
+python pruebas-e2e/e2e.py --keycloak   # recorre el flujo completo con tokens reales de Keycloak
+docker compose down               # al volver a subir, los datos siguen ahí (volúmenes)
+```
+
+> **Pantallazos:** insertar aquí la salida de `docker compose ps` (todos *healthy*), `docker volume ls`
+> y la prueba de persistencia (crear una pregunta, `docker compose down`, `docker compose up -d`, la
+> pregunta sigue).
+
+---
+
+## 8. Patrones de diseño implementados
+
+| # | Patrón | Tipo | Dónde | Contexto del problema |
+|---|---|---|---|---|
+| 1 | **Builder** | Creacional | `Pregunta.Builder` | La pregunta tiene 13 datos; se arma paso a paso y tiene dos finales: `build()` (nueva, en Borrador) y `reconstituir()` (desde la base de datos). |
+| 2 | **Factory Method** | Creacional | `CreadorPregunta` → `CreadorPreguntaSeleccionMultiple`, `FabricaPreguntas` | Cada tipo de pregunta decide cómo construirse; agregar un tipo es agregar un creador (RNF-13). |
+| 3 | **Prototype** *(corte 3)* | Creacional | `Pregunta.clonar()` usado por `crearVersionMejorada` | La versión mejorada (HU-6) nace como copia de la rechazada y luego recibe el contenido corregido, sin repetir la construcción. |
+| 4 | **Adapter** | Estructural | `PreguntaRequestAdapter` → `FuenteDatosPregunta` | El DTO REST plano se adapta a la interfaz que espera el dominio. |
+| 5 | **Facade** | Estructural | `BancoPreguntasFacade` (gateway) | Operaciones que combinan 3 servicios (bandeja del revisor, historial de todas las versiones, asignación validada) en una sola llamada. |
+| 6 | **Decorator** *(corte 3)* | Estructural | `CanalConReintentos` sobre `CanalCorreoSimulado` | Agrega reintentos al canal de notificación sin modificarlo; los decoradores se pueden apilar. |
+| 7 | **State** | Comportamiento | `EstadoPregunta` y 7 estados | Cada estado decide qué transiciones permite (RF-14, RF-15). |
+| 8 | **Strategy** | Comportamiento | `EstrategiaFiltro` y 6 filtros | Filtros intercambiables que se combinan en una consulta SQL paginada. |
+| 9 | **Observer** | Comportamiento | Eventos de dominio + bus + `@JmsListener` | Los servicios reaccionan a lo que pasa en otros sin conocerse. |
+| 10 | **Chain of Responsibility** *(corte 3)* | Comportamiento | `ReglaValidacion` y 6 reglas en `ValidadorEstructural` | Cada regla de la validación estructural (RF-08 a RF-13) es un eslabón; un criterio nuevo es un eslabón más. |
+| 11 | **Template Method** | Comportamiento | `CreadorPregunta.crear()` | Algoritmo fijo (construir → validar → entregar) con el paso `construir()` que define cada subclase. |
+
+**Patrones de arquitectura:** microservicios, arquitectura orientada a eventos, API Gateway, base de
+datos por servicio, **arquitectura hexagonal (puertos y adaptadores)**, **DDD** (agregado, objetos de
+valor, eventos de dominio, contextos delimitados), token relay.
+
+**Principios SOLID visibles:** *S* — un servicio de aplicación por caso de uso; *O* — reglas de
+validación, filtros, creadores y canales se agregan sin modificar lo existente; *L* — cualquier
+adaptador de `RepositorioPreguntas` sustituye al JPA (lo prueban los adaptadores en memoria); *I* —
+puertos de entrada pequeños, uno por caso de uso; *D* — el dominio define los puertos y la
+infraestructura los implementa.
+
+---
+
+## 9. Pruebas automatizadas
+
+| Servicio | Pruebas | Qué cubren |
+|---|---|---|
+| `preguntas-service` | 127 | Dominio completo (agregado, estados, versión mejorada, objetos de valor, cadena de validación), casos de uso con adaptadores en memoria, adaptador JPA contra H2, seguridad REST (401/403, identidad del token). |
+| `revision-service` | 46 | Dominio (`Revision`, `EstadoRevision`, `ProgresoRevision`), servicios, seguridad e historial. |
+| `usuarios-service` | 23 | Dominio, servicio, adaptador de Keycloak contra un servidor simulado, seguridad. |
+| `notificaciones-service` | 18 | Reglas de a quién avisar (incluida la HU-6), Decorator, seguridad de la bandeja. |
+| `auditoria-service` | 17 | Registro inmutable, traducción de cada evento, consultas, consumidor, seguridad. |
+| `api-gateway` | 15 | Fachada (incluido el historial), token relay, reglas de seguridad y CORS. |
+| **Total** | **246** | `.\mvnw.cmd -f pom-microservicios.xml test` |
+
+Además, `pruebas-e2e/e2e.py` recorre el sistema completo por el gateway (41 verificaciones:
+seguridad, HU-1 a HU-6, corrección del estado Aprobada con dos revisores, notificaciones y auditoría).
+
+---
+
+## 10. Interfaz (capturas)
+
+| Historial de revisiones (HU-6) | Versión mejorada (HU-6) |
+|---|---|
+| ![Historial](img/ui-historial-revisiones.jpg) | ![Versión mejorada](img/ui-version-mejorada.jpg) |
+| **Revisor: su dictamen y el estado real de la pregunta** | **Corrección del corte 2: "la pregunta quedó Aprobada"** |
+| ![Revisor](img/ui-revisor-dictamen-y-estado.jpg) | ![Revisión completa](img/ui-revisor-revision-completa.jpg) |
+| **Traza de auditoría** | |
+| ![Auditoría](img/ui-traza-auditoria.jpg) | |
+
+---
+
+## 11. Enlaces
+
+| Recurso | URL |
+|---|---|
+| Repositorio de GitHub | https://github.com/MiguelMeza17/Banco-de-Preguntas |
+| Documentación del corte 2 | `docs/corte2/` |
+| Despliegue con Docker | [`docs/corte3/DESPLIEGUE.md`](DESPLIEGUE.md) |
+| Seguridad y Postman | [`docs/corte3/SEGURIDAD.md`](SEGURIDAD.md), `postman/` |
+| Guion de la sustentación | [`docs/corte3/GUION-SUSTENTACION.md`](GUION-SUSTENTACION.md) |
