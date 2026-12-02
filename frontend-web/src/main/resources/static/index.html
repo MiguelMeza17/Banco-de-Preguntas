@@ -14,32 +14,13 @@
     <h1>Banco de Preguntas <span>Saber Pro</span></h1>
     <p class="sutil">Universidad del Cauca · Ingeniería de Software II</p>
 
-    <form id="form-login" class="formulario">
-      <label>Usuario <input name="login" required autocomplete="username"></label>
-      <label>Contraseña <input name="password" type="password" required autocomplete="current-password"></label>
-      <button type="submit" class="primario">Ingresar</button>
-      <p class="sutil centro">¿No tiene cuenta? <a href="#" id="ir-registro">Regístrese</a></p>
-    </form>
-
-    <form id="form-registro" class="formulario oculto">
-      <label>Usuario <input name="login" required></label>
-      <label>Nombre completo <input name="nombreCompleto" required></label>
-      <label>Correo <input name="email" type="email"></label>
-      <label>Rol
-        <select name="rol" required>
-          <option value="AUTOR">Autor de preguntas</option>
-          <option value="REVISOR">Revisor</option>
-          <option value="DOCENTE">Docente</option>
-          <option value="ESTUDIANTE">Estudiante</option>
-          <option value="ADMINISTRADOR">Administrador</option>
-        </select>
-      </label>
-      <label>Contraseña <input name="password" type="password" required>
-        <small>Mínimo 6 caracteres, una mayúscula, un dígito y un carácter especial.</small>
-      </label>
-      <button type="submit" class="primario">Crear cuenta</button>
-      <p class="sutil centro"><a href="#" id="ir-login">Volver a ingresar</a></p>
-    </form>
+    <div class="formulario">
+      <p>El acceso se hace con la cuenta institucional del banco, gestionada por <strong>Keycloak</strong>
+        (autenticación y autorización con tokens JWT).</p>
+      <button id="btn-ingresar" class="primario">Iniciar sesión</button>
+      <p class="sutil centro"><small>Las cuentas y roles los crea el administrador.</small></p>
+      <p id="error-acceso" class="error-acceso oculto"></p>
+    </div>
   </div>
 </section>
 
@@ -64,6 +45,7 @@
 <div id="avisos"></div>
 
 <script src="js/config.js"></script>
+<script src="js/auth.js"></script>
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>
 </body>
