@@ -1,12 +1,13 @@
-package co.unicauca.bancopreguntas.preguntas.domain;
+package co.unicauca.bancopreguntas.preguntas.dominio;
 
+import co.unicauca.bancopreguntas.preguntas.dominio.modelo.*;
 import co.unicauca.bancopreguntas.preguntas.PreguntasDePrueba;
-import co.unicauca.bancopreguntas.preguntas.domain.estado.CodigoEstado;
-import co.unicauca.bancopreguntas.preguntas.domain.fabrica.CreadorPreguntaSeleccionMultiple;
-import co.unicauca.bancopreguntas.preguntas.domain.fabrica.FabricaPreguntas;
-import co.unicauca.bancopreguntas.preguntas.domain.fabrica.PreguntaInvalidaException;
-import co.unicauca.bancopreguntas.preguntas.web.adaptador.PreguntaRequestAdapter;
-import co.unicauca.bancopreguntas.preguntas.web.dto.PreguntaRequest;
+import co.unicauca.bancopreguntas.preguntas.dominio.modelo.estado.CodigoEstado;
+import co.unicauca.bancopreguntas.preguntas.dominio.fabrica.CreadorPreguntaSeleccionMultiple;
+import co.unicauca.bancopreguntas.preguntas.dominio.fabrica.FabricaPreguntas;
+import co.unicauca.bancopreguntas.preguntas.dominio.fabrica.PreguntaInvalidaException;
+import co.unicauca.bancopreguntas.preguntas.infraestructura.entrada.rest.adaptador.PreguntaRequestAdapter;
+import co.unicauca.bancopreguntas.preguntas.infraestructura.entrada.rest.dto.PreguntaRequest;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,12 +21,12 @@ class CreacionPreguntaTest {
     private final FabricaPreguntas fabrica = new FabricaPreguntas(List.of(new CreadorPreguntaSeleccionMultiple()));
 
     private Pregunta crear(PreguntaRequest request) {
-        return fabrica.crear(new PreguntaRequestAdapter(request), request.usuarioId());
+        return fabrica.crear(new PreguntaRequestAdapter(request), PreguntasDePrueba.AUTOR);
     }
 
     private PreguntaRequest conOpciones(String a, String b, String c, String d, String clave) {
         PreguntaRequest v = PreguntasDePrueba.valida();
-        return new PreguntaRequest(v.usuarioId(), v.tipo(), v.titulo(), v.contexto(), v.enunciado(),
+        return new PreguntaRequest(v.tipo(), v.titulo(), v.contexto(), v.enunciado(),
                 a, b, c, d, clave, v.justificacion(), v.bibliografia(), v.competencia(), v.tema(),
                 v.subtema(), v.dificultad());
     }
@@ -54,7 +55,7 @@ class CreacionPreguntaTest {
     @Test
     void sinContextoNiEnunciadoReportaTodosLosErrores() {
         PreguntaRequest v = PreguntasDePrueba.valida();
-        PreguntaRequest sinDatos = new PreguntaRequest(v.usuarioId(), null, v.titulo(), " ", null,
+        PreguntaRequest sinDatos = new PreguntaRequest(null, v.titulo(), " ", null,
                 v.opcionA(), v.opcionB(), v.opcionC(), v.opcionD(), "A", v.justificacion(), v.bibliografia(),
                 v.competencia(), v.tema(), v.subtema(), v.dificultad());
 
@@ -95,7 +96,7 @@ class CreacionPreguntaTest {
     @Test
     void exigeUnaSolaPreguntaDirecta() {
         PreguntaRequest v = PreguntasDePrueba.valida();
-        PreguntaRequest dos = new PreguntaRequest(v.usuarioId(), null, v.titulo(), v.contexto(),
+        PreguntaRequest dos = new PreguntaRequest(null, v.titulo(), v.contexto(),
                 "¿Que ano crecio mas? ¿Y cual menos?", v.opcionA(), v.opcionB(), v.opcionC(), v.opcionD(), "A",
                 v.justificacion(), v.bibliografia(), v.competencia(), v.tema(), v.subtema(), v.dificultad());
 
@@ -112,7 +113,7 @@ class CreacionPreguntaTest {
     @Test
     void tipoDesconocidoNoSeAcepta() {
         PreguntaRequest v = PreguntasDePrueba.valida();
-        PreguntaRequest rara = new PreguntaRequest(v.usuarioId(), "ENSAYO", v.titulo(), v.contexto(), v.enunciado(),
+        PreguntaRequest rara = new PreguntaRequest("ENSAYO", v.titulo(), v.contexto(), v.enunciado(),
                 v.opcionA(), v.opcionB(), v.opcionC(), v.opcionD(), "A", v.justificacion(), v.bibliografia(),
                 v.competencia(), v.tema(), v.subtema(), v.dificultad());
 
