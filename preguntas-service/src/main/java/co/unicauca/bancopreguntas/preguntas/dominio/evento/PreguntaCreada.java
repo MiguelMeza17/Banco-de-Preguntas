@@ -1,6 +1,6 @@
-package co.unicauca.bancopreguntas.preguntas.evento;
+package co.unicauca.bancopreguntas.preguntas.dominio.evento;
 
-import co.unicauca.bancopreguntas.preguntas.domain.Pregunta;
+import co.unicauca.bancopreguntas.preguntas.dominio.modelo.Pregunta;
 
 import java.time.Instant;
 
@@ -12,7 +12,7 @@ public record PreguntaCreada(
         String competencia,
         String tema,
         Instant ocurridoEn
-) implements EventoIntegracion {
+) implements EventoDominio {
 
     public static PreguntaCreada de(Pregunta p) {
         return new PreguntaCreada(p.getId(), p.getAutorId(), p.getTitulo(), p.getCompetencia(), p.getTema(),
