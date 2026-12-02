@@ -1,0 +1,290 @@
+# Banco de Preguntas Saber Pro - Corte 3
+# Levanta todo el sistema distribuido: Keycloak, bus de eventos, una base PostgreSQL por
+# microservicio (database per service) con volumenes, los 5 microservicios, el API Gateway y el
+# frontend web.
+#
+#   docker compose up -d --build     construye las imagenes y arranca todo
+#   docker compose ps                estado y salud de cada contenedor
+#   docker compose logs -f preguntas-service
+#   docker compose down              detiene (los datos quedan en los volumenes)
+#   docker compose down -v           detiene y BORRA los volumenes (datos)
+#
+# Frontend: http://localhost:3000   Gateway: http://localhost:8080   Keycloak: http://localhost:8180
+# Variables opcionales en un archivo .env (ver .env.example).
+
+name: banco-preguntas
+
+x-postgres: &postgres
+  image: postgres:16.4-alpine
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+
+x-servicio: &servicio
+  restart: unless-stopped
+  environment: &entorno-servicio
+    SPRING_PROFILES_ACTIVE: postgres
+    SPRING_ARTEMIS_BROKER_URL: tcp://event-bus:61616
+    # El navegador obtiene el token en localhost:8180, asi que ese es el emisor (iss) que se valida;
+    # las llaves publicas se descargan por la red interna de Docker.
+    KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/banco-preguntas
+    KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banco-preguntas/protocol/openid-connect/certs
+    JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m
+
+services:
+
+  # ------------------------------------------------------------------ identidad (Keycloak)
+  keycloak-db:
+    <<: *postgres
+    container_name: banco-keycloak-db
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+    volumes:
+      - keycloak-datos:/var/lib/postgresql/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: banco-keycloak
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # ------------------------------------------------------------------ bus de eventos
+  event-bus:
+    build: ./event-bus
+    image: banco-preguntas/event-bus:0.3.0
+    container_name: banco-event-bus
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m
+    ports:
+      - "61616:61616"
+    volumes:
+      - bus-datos:/app/data
+
+  # ------------------------------------------------------------------ bases de datos (una por servicio)
+  usuarios-db:
+    <<: *postgres
+    container_name: banco-usuarios-db
+    environment:
+      POSTGRES_DB: usuarios_service
+      POSTGRES_USER: usuarios_service
+      POSTGRES_PASSWORD: ${USUARIOS_DB_PASSWORD:-usuarios_service}
+    volumes:
+      - usuarios-datos:/var/lib/postgresql/data
+
+  preguntas-db:
+    <<: *postgres
+    container_name: banco-preguntas-db
+    environment:
+      POSTGRES_DB: preguntas_service
+      POSTGRES_USER: preguntas_service
+      POSTGRES_PASSWORD: ${PREGUNTAS_DB_PASSWORD:-preguntas_service}
+    volumes:
+      - preguntas-datos:/var/lib/postgresql/data
+
+  revision-db:
+    <<: *postgres
+    container_name: banco-revision-db
+    environment:
+      POSTGRES_DB: revision_service
+      POSTGRES_USER: revision_service
+      POSTGRES_PASSWORD: ${REVISION_DB_PASSWORD:-revision_service}
+    volumes:
+      - revision-datos:/var/lib/postgresql/data
+
+  notificaciones-db:
+    <<: *postgres
+    container_name: banco-notificaciones-db
+    environment:
+      POSTGRES_DB: notificaciones_service
+      POSTGRES_USER: notificaciones_service
+      POSTGRES_PASSWORD: ${NOTIFICACIONES_DB_PASSWORD:-notificaciones_service}
+    volumes:
+      - notificaciones-datos:/var/lib/postgresql/data
+
+  auditoria-db:
+    <<: *postgres
+    container_name: banco-auditoria-db
+    environment:
+      POSTGRES_DB: auditoria_service
+      POSTGRES_USER: auditoria_service
+      POSTGRES_PASSWORD: ${AUDITORIA_DB_PASSWORD:-auditoria_service}
+    volumes:
+      - auditoria-datos:/var/lib/postgresql/data
+
+  # ------------------------------------------------------------------ microservicios
+  usuarios-service:
+    <<: *servicio
+    build: ./usuarios-service
+    image: banco-preguntas/usuarios-service:0.3.0
+    container_name: banco-usuarios-service
+    environment:
+      <<: *entorno-servicio
+      SPRING_DATASOURCE_URL: jdbc:postgresql://usuarios-db:5432/usuarios_service
+      SPRING_DATASOURCE_USERNAME: usuarios_service
+      SPRING_DATASOURCE_PASSWORD: ${USUARIOS_DB_PASSWORD:-usuarios_service}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-usuarios-service-secreto-dev}
+    ports:
+      - "8081:8081"
+    depends_on:
+      usuarios-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  preguntas-service:
+    <<: *servicio
+    build: ./preguntas-service
+    image: banco-preguntas/preguntas-service:0.3.0
+    container_name: banco-preguntas-service
+    environment:
+      <<: *entorno-servicio
+      SPRING_DATASOURCE_URL: jdbc:postgresql://preguntas-db:5432/preguntas_service
+      SPRING_DATASOURCE_USERNAME: preguntas_service
+      SPRING_DATASOURCE_PASSWORD: ${PREGUNTAS_DB_PASSWORD:-preguntas_service}
+    ports:
+      - "8082:8082"
+    depends_on:
+      preguntas-db:
+        condition: service_healthy
+      event-bus:
+        condition: service_healthy
+
+  revision-service:
+    <<: *servicio
+    build: ./revision-service
+    image: banco-preguntas/revision-service:0.3.0
+    container_name: banco-revision-service
+    environment:
+      <<: *entorno-servicio
+      SPRING_DATASOURCE_URL: jdbc:postgresql://revision-db:5432/revision_service
+      SPRING_DATASOURCE_USERNAME: revision_service
+      SPRING_DATASOURCE_PASSWORD: ${REVISION_DB_PASSWORD:-revision_service}
+    ports:
+      - "8083:8083"
+    depends_on:
+      revision-db:
+        condition: service_healthy
+      event-bus:
+        condition: service_healthy
+
+  notificaciones-service:
+    <<: *servicio
+    build: ./notificaciones-service
+    image: banco-preguntas/notificaciones-service:0.3.0
+    container_name: banco-notificaciones-service
+    environment:
+      <<: *entorno-servicio
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notificaciones-db:5432/notificaciones_service
+      SPRING_DATASOURCE_USERNAME: notificaciones_service
+      SPRING_DATASOURCE_PASSWORD: ${NOTIFICACIONES_DB_PASSWORD:-notificaciones_service}
+    ports:
+      - "8085:8085"
+    depends_on:
+      notificaciones-db:
+        condition: service_healthy
+      event-bus:
+        condition: service_healthy
+
+  auditoria-service:
+    <<: *servicio
+    build: ./auditoria-service
+    image: banco-preguntas/auditoria-service:0.3.0
+    container_name: banco-auditoria-service
+    environment:
+      <<: *entorno-servicio
+      SPRING_DATASOURCE_URL: jdbc:postgresql://auditoria-db:5432/auditoria_service
+      SPRING_DATASOURCE_USERNAME: auditoria_service
+      SPRING_DATASOURCE_PASSWORD: ${AUDITORIA_DB_PASSWORD:-auditoria_service}
+    ports:
+      - "8086:8086"
+    depends_on:
+      auditoria-db:
+        condition: service_healthy
+      event-bus:
+        condition: service_healthy
+
+  # ------------------------------------------------------------------ entrada
+  api-gateway:
+    build: ./api-gateway
+    image: banco-preguntas/api-gateway:0.3.0
+    container_name: banco-api-gateway
+    restart: unless-stopped
+    environment:
+      SERVICIOS_USUARIOS: http://usuarios-service:8081
+      SERVICIOS_PREGUNTAS: http://preguntas-service:8082
+      SERVICIOS_REVISION: http://revision-service:8083
+      SERVICIOS_NOTIFICACIONES: http://notificaciones-service:8085
+      SERVICIOS_AUDITORIA: http://auditoria-service:8086
+      FRONTEND_ORIGEN: http://localhost:3000
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/banco-preguntas
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/banco-preguntas/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m
+    ports:
+      - "8080:8080"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      usuarios-service:
+        condition: service_healthy
+      preguntas-service:
+        condition: service_healthy
+      revision-service:
+        condition: service_healthy
+      notificaciones-service:
+        condition: service_healthy
+      auditoria-service:
+        condition: service_healthy
+
+  frontend-web:
+    build: ./frontend-web
+    image: banco-preguntas/frontend-web:0.3.0
+    container_name: banco-frontend-web
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx192m
+    ports:
+      - "3000:3000"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+
+# Volumenes con nombre: los datos sobreviven a "docker compose down" y a reconstruir imagenes.
+volumes:
+  keycloak-datos:
+  bus-datos:
+  usuarios-datos:
+  preguntas-datos:
+  revision-datos:
+  notificaciones-datos:
+  auditoria-datos:
