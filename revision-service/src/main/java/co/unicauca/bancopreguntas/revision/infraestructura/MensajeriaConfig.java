@@ -31,9 +31,15 @@ public class MensajeriaConfig {
 
     @Bean
     public OpenAPI apiRevisiones() {
-        return new OpenAPI().info(new Info()
-                .title("revision-service")
-                .version("0.1.0")
-                .description("Asignacion de revisores y evaluacion por pares de las preguntas."));
+        return new OpenAPI()
+                .info(new Info()
+                        .title("revision-service")
+                        .version("0.3.0")
+                        .description("Asignacion de revisores, evaluacion por pares e historial de revisiones."))
+                .components(new io.swagger.v3.oas.models.Components().addSecuritySchemes("bearer",
+                        new io.swagger.v3.oas.models.security.SecurityScheme()
+                                .type(io.swagger.v3.oas.models.security.SecurityScheme.Type.HTTP)
+                                .scheme("bearer").bearerFormat("JWT")))
+                .addSecurityItem(new io.swagger.v3.oas.models.security.SecurityRequirement().addList("bearer"));
     }
 }
