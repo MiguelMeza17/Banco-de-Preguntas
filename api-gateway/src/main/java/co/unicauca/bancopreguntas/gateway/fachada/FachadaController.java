@@ -43,6 +43,11 @@ public class FachadaController {
         return fachada.detallePregunta(id);
     }
 
+    @GetMapping("/preguntas/{id}/historial")
+    public Mono<JsonNode> historial(@PathVariable Long id) {
+        return fachada.historialDeRevisiones(id);
+    }
+
     @PostMapping("/preguntas/{id}/revisores")
     @ResponseStatus(HttpStatus.CREATED)
     public Flux<JsonNode> asignar(@PathVariable Long id, @RequestBody AsignarRequest request) {

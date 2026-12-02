@@ -25,9 +25,9 @@ public class ClientesMicroservicios {
                                   @Value("${servicios.usuarios}") String usuarios,
                                   @Value("${servicios.preguntas}") String preguntas,
                                   @Value("${servicios.revision}") String revision) {
-        this.usuarios = builder.clone().baseUrl(usuarios).build();
-        this.preguntas = builder.clone().baseUrl(preguntas).build();
-        this.revision = builder.clone().baseUrl(revision).build();
+        this.usuarios = builder.clone().baseUrl(usuarios).filter(ReenvioToken.filtro()).build();
+        this.preguntas = builder.clone().baseUrl(preguntas).filter(ReenvioToken.filtro()).build();
+        this.revision = builder.clone().baseUrl(revision).filter(ReenvioToken.filtro()).build();
     }
 
     public Mono<JsonNode> pregunta(Long id) {
@@ -41,6 +41,17 @@ public class ClientesMicroservicios {
     public Flux<JsonNode> revisionesDeRevisor(Long revisorId) {
         return revision.get().uri(u -> u.path("/revisiones/mis-asignadas").queryParam("revisorId", revisorId).build())
                 .retrieve().bodyToFlux(JsonNode.class);
+    }
+
+    /** Versiones de la pregunta, de la primera a la mas reciente (HU-6). */
+    public Flux<JsonNode> versiones(Long preguntaId) {
+        return preguntas.get().uri("/preguntas/{id}/versiones", preguntaId).retrieve().bodyToFlux(JsonNode.class);
+    }
+
+    /** Historial de revisiones con progreso de una pregunta (HU-6, T7.1). */
+    public Mono<JsonNode> historialCompleto(Long preguntaId) {
+        return revision.get().uri("/revisiones/pregunta/{id}/historial", preguntaId)
+                .retrieve().bodyToMono(JsonNode.class);
     }
 
     public Flux<JsonNode> historialDePregunta(Long preguntaId) {
