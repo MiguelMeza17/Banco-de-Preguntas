@@ -3,18 +3,27 @@ server:
 
 # Direcciones de los microservicios. Para escalar un servicio se cambia su URL por la de un
 # balanceador (o se usa lb://nombre con un registro de servicios) sin tocar el frontend.
+# En Docker se sobrescriben con variables de entorno (SERVICIOS_PREGUNTAS=http://preguntas-service:8082...).
 servicios:
-  usuarios: http://localhost:8081
-  preguntas: http://localhost:8082
-  revision: http://localhost:8083
-  notificaciones: http://localhost:8085
+  usuarios: ${SERVICIOS_USUARIOS:http://localhost:8081}
+  preguntas: ${SERVICIOS_PREGUNTAS:http://localhost:8082}
+  revision: ${SERVICIOS_REVISION:http://localhost:8083}
+  notificaciones: ${SERVICIOS_NOTIFICACIONES:http://localhost:8085}
+  auditoria: ${SERVICIOS_AUDITORIA:http://localhost:8086}
 
 frontend:
-  origen: http://localhost:3000
+  origen: ${FRONTEND_ORIGEN:http://localhost:3000}
 
 spring:
   application:
     name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # El gateway valida el token antes de enrutar (primera barrera); cada servicio lo vuelve a validar.
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/banco-preguntas}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/banco-preguntas/protocol/openid-connect/certs}
   cloud:
     gateway:
       routes:
@@ -40,6 +49,12 @@ spring:
           uri: ${servicios.notificaciones}
           predicates:
             - Path=/api/notificaciones/**
+          filters:
+            - StripPrefix=1
+        - id: auditoria-service
+          uri: ${servicios.auditoria}
+          predicates:
+            - Path=/api/auditoria/**
           filters:
             - StripPrefix=1
 

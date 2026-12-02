@@ -55,6 +55,45 @@ public class BancoPreguntasFacade {
     }
 
     /**
+     * HU-6: historial de revisiones de una pregunta a lo largo de todas sus versiones. Por cada
+     * version trae su contenido (preguntas-service), sus revisiones con observaciones y el nombre de
+     * cada revisor (revision-service y usuarios-service) y el progreso de la revision. El autor ve
+     * en una sola pantalla que le observaron en cada ronda para sacar la version mejorada.
+     */
+    public Mono<JsonNode> historialDeRevisiones(Long preguntaId) {
+        return clientes.versiones(preguntaId)
+                .concatMap(version -> clientes.historialCompleto(version.path("id").asLong())
+                        .flatMap(historial -> conNombres(historial).map(h -> ronda(version, h))))
+                .collectList()
+                .map(rondas -> {
+                    ObjectNode respuesta = JSON.objectNode();
+                    respuesta.put("preguntaId", preguntaId);
+                    respuesta.put("totalVersiones", rondas.size());
+                    respuesta.set("versiones", JSON.arrayNode().addAll(rondas));
+                    return (JsonNode) respuesta;
+                });
+    }
+
+    private Mono<JsonNode> conNombres(JsonNode historial) {
+        return Flux.fromIterable(historial.path("revisiones"))
+                .concatMap(this::conNombreDeRevisor)
+                .collectList()
+                .map(revisiones -> {
+                    ObjectNode copia = historial.deepCopy();
+                    copia.set("revisiones", JSON.arrayNode().addAll(revisiones));
+                    return (JsonNode) copia;
+                });
+    }
+
+    private static JsonNode ronda(JsonNode version, JsonNode historial) {
+        ObjectNode ronda = JSON.objectNode();
+        ronda.set("pregunta", version);
+        ronda.set("progreso", historial.path("progreso"));
+        ronda.set("revisiones", historial.path("revisiones"));
+        return ronda;
+    }
+
+    /**
      * Asignar revisores (HU-4) validando antes, contra los otros servicios, que la pregunta este
      * pendiente de revision y que cada usuario exista, este activo y tenga rol REVISOR.
      */

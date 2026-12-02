@@ -111,4 +111,27 @@ class BancoPreguntasFacadeTest {
                 })
                 .verifyComplete();
     }
+
+    @Test
+    void elHistorialReuneTodasLasVersionesConSusRevisionesYNombres() {
+        respuestas.put("GET preguntas:2/preguntas/21/versiones",
+                "[{\"id\":20,\"version\":1,\"estado\":\"ARCHIVADA\"},{\"id\":21,\"version\":2,\"estado\":\"BORRADOR\"}]");
+        respuestas.put("GET revision:3/revisiones/pregunta/20/historial",
+                "{\"preguntaId\":20,\"progreso\":{\"completa\":true,\"dictamenFinal\":\"RECHAZADA\"},"
+                        + "\"revisiones\":[{\"id\":1,\"revisorId\":3,\"estado\":\"RECHAZADA\",\"observaciones\":\"Ambigua\"}]}");
+        respuestas.put("GET revision:3/revisiones/pregunta/21/historial",
+                "{\"preguntaId\":21,\"progreso\":{\"completa\":false,\"asignados\":0},\"revisiones\":[]}");
+
+        StepVerifier.create(fachada.historialDeRevisiones(21L))
+                .assertNext(h -> {
+                    assertThat(h.path("totalVersiones").asInt()).isEqualTo(2);
+                    JsonNode primera = h.path("versiones").get(0);
+                    assertThat(primera.path("pregunta").path("version").asInt()).isEqualTo(1);
+                    assertThat(primera.path("progreso").path("dictamenFinal").asText()).isEqualTo("RECHAZADA");
+                    assertThat(primera.path("revisiones").get(0).path("revisorNombre").asText()).isEqualTo("Revisor Uno");
+                    assertThat(primera.path("revisiones").get(0).path("observaciones").asText()).isEqualTo("Ambigua");
+                    assertThat(h.path("versiones").get(1).path("revisiones").size()).isZero();
+                })
+                .verifyComplete();
+    }
 }
