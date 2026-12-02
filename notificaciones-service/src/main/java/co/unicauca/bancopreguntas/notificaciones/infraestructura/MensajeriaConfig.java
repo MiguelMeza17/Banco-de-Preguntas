@@ -35,6 +35,7 @@ public class MensajeriaConfig {
         convertidor.setTypeIdMappings(Map.of(
                 "PreguntaCreada", Eventos.PreguntaCreada.class,
                 "PreguntaEnviadaARevision", Eventos.PreguntaEnviadaARevision.class,
+                "PreguntaVersionada", Eventos.PreguntaVersionada.class,
                 "RevisoresAsignados", Eventos.RevisoresAsignados.class,
                 "PreguntaEvaluada", Eventos.PreguntaEvaluada.class));
         convertidor.setObjectMapper(objectMapper);
@@ -56,8 +57,13 @@ public class MensajeriaConfig {
     @Bean
     public OpenAPI apiNotificaciones() {
         return new OpenAPI().info(new Info()
-                .title("notificaciones-service")
-                .version("0.1.0")
-                .description("Bandeja de avisos generados a partir de los eventos del sistema."));
+                        .title("notificaciones-service")
+                        .version("0.3.0")
+                        .description("Bandeja de avisos generados a partir de los eventos del sistema."))
+                .components(new io.swagger.v3.oas.models.Components().addSecuritySchemes("bearer",
+                        new io.swagger.v3.oas.models.security.SecurityScheme()
+                                .type(io.swagger.v3.oas.models.security.SecurityScheme.Type.HTTP)
+                                .scheme("bearer").bearerFormat("JWT")))
+                .addSecurityItem(new io.swagger.v3.oas.models.security.SecurityRequirement().addList("bearer"));
     }
 }

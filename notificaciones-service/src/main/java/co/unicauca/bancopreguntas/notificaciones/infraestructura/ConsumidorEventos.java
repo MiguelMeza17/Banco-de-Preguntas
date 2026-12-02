@@ -34,6 +34,14 @@ public class ConsumidorEventos {
         service.alEnviarARevision(e);
     }
 
+    @JmsListener(destination = Eventos.PREGUNTA_VERSIONADA,
+            subscription = "notificaciones-service.pregunta-versionada",
+            containerFactory = MensajeriaConfig.FABRICA_SUSCRIPCIONES)
+    public void preguntaVersionada(Eventos.PreguntaVersionada e) {
+        log.info("Recibido PreguntaVersionada: {}", e);
+        service.alVersionarPregunta(e);
+    }
+
     @JmsListener(destination = Eventos.REVISORES_ASIGNADOS,
             subscription = "notificaciones-service.revisores-asignados",
             containerFactory = MensajeriaConfig.FABRICA_SUSCRIPCIONES)
