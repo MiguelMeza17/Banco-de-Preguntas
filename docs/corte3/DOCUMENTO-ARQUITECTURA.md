@@ -158,3 +158,50 @@ issues de GitHub con las etiquetas `sprint-N`, `pts-N` y `epic-*`.
 > cortes anteriores.
 
 ---
+
+## 4. Escenarios de calidad
+
+### 4.1 Modificabilidad
+
+| Campo | Descripción |
+|---|---|
+| **Contexto** | El comité académico pide un nuevo criterio de calidad para las preguntas (por ejemplo: "ningún distractor puede tener más del doble de palabras que la respuesta correcta") y, más adelante, cambiar el motor de base de datos del contexto de Autoría. RNF-11, RNF-13 y RNF-14 piden incorporar cambios sin tocar significativamente lo existente. |
+| **Fuente del estímulo** | Un desarrollador del equipo. |
+| **Estímulo** | (a) Agregar una regla de validación estructural nueva. (b) Reemplazar la persistencia JPA de `preguntas-service` por otra tecnología. |
+| **Artefacto** | `preguntas-service`: cadena de validación (`dominio.validacion`) y puerto `RepositorioPreguntas`. |
+| **Ambiente** | Tiempo de diseño y desarrollo de una nueva iteración. |
+| **Respuesta** | (a) Se crea una subclase de `ReglaValidacion` y se enlaza en `ValidadorEstructural` (Chain of Responsibility); ninguna regla existente cambia. (b) Se escribe un nuevo adaptador de salida que implemente `RepositorioPreguntas`; el dominio, los casos de uso, el controlador y las pruebas del dominio no cambian (arquitectura hexagonal). |
+| **Medición de la respuesta** | (a) 1 clase nueva + 1 línea modificada, menos de 2 horas, las pruebas existentes siguen pasando. (b) 0 clases del paquete `dominio` ni de `aplicacion` modificadas; solo cambia el paquete `infraestructura.salida.persistencia`. |
+| **Resultado esperado** | Las 127 pruebas de `preguntas-service` siguen pasando; las de dominio y aplicación corren sin base de datos (adaptadores en memoria, `CasosDeUsoPreguntaTest`). |
+
+**Tácticas:** *encapsular* (puertos del dominio), *usar intermediarios* (adaptadores, fachada),
+*restringir dependencias* (el dominio no depende de frameworks), *abstraer servicios comunes*
+(eventos de dominio publicados por un puerto).
+
+### 4.2 Escalabilidad
+
+| Campo | Descripción |
+|---|---|
+| **Contexto** | Semana previa a las pruebas Saber Pro: docentes de varias facultades cargan y envían preguntas a revisión al mismo tiempo y los revisores evalúan en paralelo. RNF-17 pide 500 usuarios concurrentes con respuestas de consulta por debajo de 3 s. |
+| **Fuente del estímulo** | 500 usuarios concurrentes (autores, revisores y administradores), autenticados con Keycloak. |
+| **Estímulo** | La carga sube de 100 a 500 usuarios en 10 minutos, con picos de 50 consultas/s y 10 evaluaciones/s. |
+| **Artefacto** | `preguntas-service`, `revision-service`, `auditoria-service`, el bus de eventos y el gateway. |
+| **Ambiente** | Producción con Docker Compose (o un orquestador), operación normal. |
+| **Respuesta** | Se agregan réplicas de los servicios de negocio sin cambiar código: no guardan estado de sesión (la identidad viaja en el JWT y se valida localmente con las llaves públicas de Keycloak, sin llamarlo en cada petición), cada servicio tiene su base de datos y las suscripciones durables compartidas reparten los eventos entre réplicas sin perderlos ni duplicar su efecto. |
+| **Medición de la respuesta** | El 95 % de las consultas responde en menos de 3 s con 500 usuarios; 0 eventos perdidos; al duplicar la carga y las réplicas, el tiempo de procesamiento de eventos crece menos del 20 %. |
+| **Resultado esperado** | Con 2 réplicas de `preguntas-service` y de `revision-service` se atienden 500 usuarios cumpliendo la medición; agregar una réplica toma menos de 5 minutos. |
+
+**Tácticas:** *introducir concurrencia* (réplicas y consumidores en competencia), *mantener varias
+copias de cómputo*, *reducir la sobrecarga* (validación local del JWT, paginación en la base de
+datos), *colas de mensajes* (bus de eventos con suscripciones durables), *consumidores idempotentes*.
+
+### 4.3 Seguridad (complementario)
+
+| Campo | Descripción |
+|---|---|
+| **Fuente / estímulo** | Un usuario autenticado con rol AUTOR intenta asignar revisores o publicar una pregunta; un atacante intenta usar la API sin token o con un token alterado. |
+| **Artefacto** | API Gateway y microservicios (resource servers OAuth2). |
+| **Respuesta** | Sin token o con firma inválida: 401. Rol sin permiso: 403 en el gateway y de nuevo en el servicio (defensa en profundidad). La identidad se toma del token, no del cuerpo. Los inicios de sesión quedan en los eventos de Keycloak y las acciones sobre preguntas en `auditoria-service`. |
+| **Medición** | 100 % de los intentos no autorizados bloqueados (verificado por las pruebas automatizadas 401/403 de cada servicio y por la prueba de punta a punta). |
+
+---
