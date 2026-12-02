@@ -160,6 +160,10 @@ El monolito Swing del corte 1 se conserva en la raíz del repositorio como refer
 | Repositorio de GitHub | https://github.com/MiguelMeza17/Banco-de-Preguntas |
 | Video de sustentación (YouTube) | _Pendiente: agregar el enlace cuando se publique el video._ |
 
+## 7. Corte 3 — Hexagonal + DDD, Keycloak/JWT y Docker Compose
+
+El documento completo del tercer corte está en [corte3/DOCUMENTO-ARQUITECTURA.md](corte3/DOCUMENTO-ARQUITECTURA.md) (PDF: `corte3/DOCUMENTO-ARQUITECTURA.pdf`, se regenera con `corte3/generar-pdf.ps1`).
+
 ## Referencias
 
 Bass, L., Clements, P., & Kazman, R. (2021). *Software Architecture in Practice* (4th ed.).
