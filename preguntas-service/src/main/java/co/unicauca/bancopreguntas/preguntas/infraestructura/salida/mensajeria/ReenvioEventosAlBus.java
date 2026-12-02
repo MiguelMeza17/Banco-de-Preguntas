@@ -1,6 +1,6 @@
-package co.unicauca.bancopreguntas.preguntas.infraestructura.mensajeria;
+package co.unicauca.bancopreguntas.preguntas.infraestructura.salida.mensajeria;
 
-import co.unicauca.bancopreguntas.preguntas.evento.EventoIntegracion;
+import co.unicauca.bancopreguntas.preguntas.dominio.evento.EventoDominio;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jms.JmsException;
@@ -21,7 +21,7 @@ public class ReenvioEventosAlBus {
     }
 
     @TransactionalEventListener(fallbackExecution = true)
-    public void reenviar(EventoIntegracion evento) {
+    public void reenviar(EventoDominio evento) {
         try {
             jmsTemplate.convertAndSend(evento.topico(), evento);
             log.info("Evento publicado en {}: {}", evento.topico(), evento);
