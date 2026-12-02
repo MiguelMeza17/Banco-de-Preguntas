@@ -5,3 +5,7 @@
 /*.db
 **/data/
 **/logs/
+
+# corte 3
+.env
+docs/corte3/DOCUMENTO-ARQUITECTURA.html
