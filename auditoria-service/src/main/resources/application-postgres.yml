@@ -1,0 +1,6 @@
+# Perfil para produccion y Docker: --spring.profiles.active=postgres
+spring:
+  datasource:
+    url: ${AUDITORIA_DB_URL:jdbc:postgresql://localhost:5432/auditoria_service}
+    username: ${AUDITORIA_DB_USER:auditoria_service}
+    password: ${AUDITORIA_DB_PASSWORD:auditoria_service}
